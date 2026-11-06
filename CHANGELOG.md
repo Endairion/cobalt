@@ -3,6 +3,21 @@
 Generated from `src/shared/changelog.js` by `npm run changelog` — edit that file, not this one.
 The same data is what the app shows under Help → What's New.
 
+## 0.26.4 — Zoom that answers the key you press
+*2026-11-06*
+
+Ctrl+= now makes everything bigger, and the size is remembered.
+
+### Added
+- Every key that obviously means the same thing now does it: Ctrl+= and Ctrl+Plus to enlarge, Ctrl+- to shrink, Ctrl+0 for actual size, the numpad pair, and Ctrl with the mouse wheel. It goes from a quarter size to five times, half a step at a time.
+- The size is kept between runs. Someone who makes the text bigger did not mean "until I close it".
+
+### Changed
+- The View menu now prints the shortcuts beside Zoom In, Zoom Out and Actual Size. Not knowing they existed was half the problem.
+
+### Fixed
+- Zoom In did nothing. Electron gives that menu role the accelerator Ctrl+Plus, and on most keyboards + is the shifted face of the = key - so zooming in meant Ctrl+Shift+=, while Ctrl+- zoomed out perfectly well. Half a feature, and the menu listed no shortcut to say which half.
+
 ## 0.26.3 — Opening another table stops eating your edits
 *2026-09-15*
 

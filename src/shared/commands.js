@@ -98,9 +98,19 @@ const MENU = [
       { role: 'reload', label: 'Reload', accel: 'CmdOrCtrl+Alt+R' },
       { role: 'toggleDevTools', label: 'Toggle Developer Tools' },
       { sep: true },
-      { role: 'resetZoom', label: 'Actual Size' },
-      { role: 'zoomIn', label: 'Zoom In' },
-      { role: 'zoomOut', label: 'Zoom Out' },
+      // `hint` is printed beside the item and never registered as a key.
+      //
+      // The zoom keys are all answered in src/main/zoom.js, which takes them
+      // before any accelerator sees them, so registering one here as well
+      // would only risk zooming twice for one press. They need naming all the
+      // same: Electron's own Zoom In accelerator is Ctrl+Plus, which is
+      // Ctrl+Shift+= on most keyboards, and nothing said so. `CmdOrCtrl+-`
+      // could not be registered in any case — Electron splits an accelerator
+      // on '+' and gives up on the bare '-', leaving the item with no key at
+      // all and saying nothing about it.
+      { role: 'resetZoom', label: 'Actual Size', hint: 'CmdOrCtrl+0' },
+      { role: 'zoomIn', label: 'Zoom In', hint: 'CmdOrCtrl+=' },
+      { role: 'zoomOut', label: 'Zoom Out', hint: 'CmdOrCtrl+-' },
       { sep: true },
       { role: 'togglefullscreen', label: 'Toggle Full Screen' },
     ],

@@ -13,6 +13,18 @@
 
 const releases = [
   {
+    version: '0.26.4',
+    date: '2026-11-06',
+    title: 'Zoom that answers the key you press',
+    summary: 'Ctrl+= now makes everything bigger, and the size is remembered.',
+    changes: [
+      { type: 'fixed', text: 'Zoom In did nothing. Electron gives that menu role the accelerator Ctrl+Plus, and on most keyboards + is the shifted face of the = key - so zooming in meant Ctrl+Shift+=, while Ctrl+- zoomed out perfectly well. Half a feature, and the menu listed no shortcut to say which half.' },
+      { type: 'added', text: 'Every key that obviously means the same thing now does it: Ctrl+= and Ctrl+Plus to enlarge, Ctrl+- to shrink, Ctrl+0 for actual size, the numpad pair, and Ctrl with the mouse wheel. It goes from a quarter size to five times, half a step at a time.' },
+      { type: 'added', text: 'The size is kept between runs. Someone who makes the text bigger did not mean "until I close it".' },
+      { type: 'changed', text: 'The View menu now prints the shortcuts beside Zoom In, Zoom Out and Actual Size. Not knowing they existed was half the problem.' },
+    ],
+  },
+  {
     version: '0.26.3',
     date: '2026-09-15',
     title: 'Opening another table stops eating your edits',

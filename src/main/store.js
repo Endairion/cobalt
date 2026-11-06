@@ -12,7 +12,7 @@ const { app, safeStorage } = require('electron');
 class Store {
   constructor(filename) {
     this.file = path.join(app.getPath('userData'), filename);
-    this.data = { connections: [], workspace: null, seenVersion: null };
+    this.data = { connections: [], workspace: null, seenVersion: null, zoom: 0 };
     this.load();
     this.migratePasswords();
   }
@@ -215,6 +215,16 @@ class Store {
   setSeenVersion(v) {
     if (this.data.seenVersion === v) return;
     this.data.seenVersion = v;
+    this.save();
+  }
+
+  /** How big everything is drawn; a Chromium zoom level, 0 being actual size. */
+  getZoom() { return Number(this.data.zoom) || 0; }
+
+  setZoom(level) {
+    const next = Number(level) || 0;
+    if (this.data.zoom === next) return;
+    this.data.zoom = next;
     this.save();
   }
 

@@ -10,6 +10,7 @@ const changelog = require('../shared/changelog');
 const pkg = require('../../package.json');
 const { menuFor, roleNames } = require('../shared/commands');
 const updates = require('./updates');
+const zoom = require('./zoom');
 
 const isMac = process.platform === 'darwin';
 const manager = new Manager();
@@ -42,6 +43,16 @@ function createWindow() {
     if (smokeTarget()) showQuietly(win);
     else win.show();
   });
+
+  // Put back the size everything was last left at, before anything is drawn.
+  win.webContents.on('did-finish-load', () => zoom.restore(win, store));
+
+  // Every zoom key, taken before the menu roles get it, and the wheel, which
+  // Chromium reports but deliberately leaves for the app to act on.
+  win.webContents.on('before-input-event', (e, input) => {
+    if (zoom.handleKey(win, input)) e.preventDefault();
+  });
+  win.webContents.on('zoom-changed', (_e, direction) => zoom.handleWheel(win, direction));
 
   const pushWindowState = () => {
     if (!win || win.isDestroyed()) return;
@@ -265,9 +276,9 @@ function performRole(role) {
     case 'close': win.close(); break;
     case 'reload': wc.reload(); break;
     case 'toggleDevTools': wc.toggleDevTools(); break;
-    case 'resetZoom': wc.setZoomLevel(0); break;
-    case 'zoomIn': wc.setZoomLevel(Math.min(9, wc.getZoomLevel() + 0.5)); break;
-    case 'zoomOut': wc.setZoomLevel(Math.max(-8, wc.getZoomLevel() - 0.5)); break;
+    case 'resetZoom': zoom.reset(win); break;
+    case 'zoomIn': zoom.zoomIn(win); break;
+    case 'zoomOut': zoom.zoomOut(win); break;
     case 'togglefullscreen': win.setFullScreen(!win.isFullScreen()); break;
     case 'undo': wc.undo(); break;
     case 'redo': wc.redo(); break;

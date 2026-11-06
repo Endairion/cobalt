@@ -18,7 +18,9 @@ function groupItems(group, platform) {
     if (it.sep) return { sep: true };
     return {
       label: it.label,
-      sub: formatAccel(it.accel, platform),
+      // A hint is a key the main process could not register but that works
+      // anyway, through a role's own accelerator or a key handler.
+      sub: formatAccel(it.accel || it.hint, platform),
       run: () => (it.role ? ctx.role(it.role) : ctx.command(it.id)),
     };
   });
