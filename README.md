@@ -194,7 +194,13 @@ commands take, so a menu accelerator it also binds never fires. That is not visi
 reading either list: `Ctrl+Shift+L` worked until you had text selected, because only then
 did "select all occurrences" claim it. Keys that mean something in any text box, like
 `Ctrl+Backspace`, stay with the editor and the app's shortcut moves instead. Every
-accelerator is pressed for real in `test/accelui.js`.
+accelerator is pressed for real in `test/accelui.js`. `F1` lists every one of them in
+a searchable panel, built from the same tree, so the list cannot be out of date.
+
+A role's own accelerator is its own problem too. Electron's window menu supplies a
+Close whose key is `Ctrl+W`, which beat Close Tab to it and shut the whole app; its
+zoom roles use `Ctrl+Plus`, which needs Shift on most keyboards, so `Ctrl+=` did
+nothing. Both are handled here now rather than left to the roles.
 
 **The menu.** The window is frameless, so there is no OS menu bar — the button at the
 left of the tab strip opens the same menu, with shortcuts shown beside each item.

@@ -93,11 +93,52 @@ test('the renderer handles nothing that is not reachable', () => {
 
 console.log('\nplatform shaping');
 
-test('Windows gets Quit, macOS gets Close Window', () => {
+test('Quit is for Windows; macOS has it in the application menu', () => {
   const win = menuFor('win32').find((g) => g.label === 'File').items.map((i) => i.label);
   const mac = menuFor('darwin').find((g) => g.label === 'File').items.map((i) => i.label);
-  assert.ok(win.includes('Quit') && !win.includes('Close Window'));
-  assert.ok(mac.includes('Close Window') && !mac.includes('Quit'));
+  assert.ok(win.includes('Quit'), 'Windows gets Quit');
+  assert.ok(!mac.includes('Quit'), 'macOS does not, because appMenu has it');
+});
+
+// Close Window used to be macOS-only, because Electron's windowMenu role
+// supplied one on Windows. That role also supplied its accelerator, Ctrl+W,
+// which beat Close Tab to the key and shut the whole app. The role is gone, so
+// this has to be here on both.
+test('Close Window is offered on every platform', () => {
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const file = menuFor(platform).find((g) => g.label === 'File').items;
+    const close = file.find((i) => i.label === 'Close Window');
+    assert.ok(close, `${platform} has Close Window`);
+    assert.strictEqual(close.accel, 'CmdOrCtrl+Shift+W', `${platform} puts it on the shifted key`);
+  }
+});
+
+// The whole point of the above: one key, one meaning.
+test('nothing but Close Tab claims Ctrl+W', () => {
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const claiming = [];
+    for (const g of menuFor(platform)) {
+      for (const it of g.items) {
+        if (it.accel === 'CmdOrCtrl+W') claiming.push(`${g.label} > ${it.label}`);
+      }
+    }
+    assert.deepStrictEqual(claiming, ['File > Close Tab'], `on ${platform}`);
+  }
+});
+
+test('no two commands want the same key', () => {
+  for (const platform of ['win32', 'darwin', 'linux']) {
+    const seen = new Map();
+    const clashes = [];
+    for (const g of menuFor(platform)) {
+      for (const it of g.items) {
+        if (!it.accel) continue;
+        if (seen.has(it.accel)) clashes.push(`${it.accel}: ${seen.get(it.accel)} and ${it.label}`);
+        else seen.set(it.accel, it.label);
+      }
+    }
+    assert.deepStrictEqual(clashes, [], `on ${platform}`);
+  }
 });
 
 test('accelerators render for the platform', () => {

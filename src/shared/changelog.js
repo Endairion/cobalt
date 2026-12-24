@@ -13,6 +13,17 @@
 
 const releases = [
   {
+    version: '0.26.5',
+    date: '2026-12-24',
+    title: 'Ctrl+W closes the tab, and F1 says what every key does',
+    summary: 'The shortcut that shut the whole app now closes one tab.',
+    changes: [
+      { type: 'fixed', text: 'Ctrl+W shut the entire application instead of closing a tab. Electron\u2019s window menu brings its own Close item, and its accelerator is Ctrl+W, which beat Close Tab to the key. That menu is gone; Close Window is in the File menu where it belongs, on Ctrl+Shift+W, the way a browser does it.' },
+      { type: 'added', text: 'F1 opens a searchable list of every keyboard shortcut, grouped the way the menus are, filtered by what a command does or by the key itself. It is built from the same command tree the menus are, so it cannot drift from what the keys really do.' },
+      { type: 'changed', text: 'The list includes shortcuts that work without being registered, such as the zoom keys, which a list built only from the registered ones would quietly leave out.' },
+    ],
+  },
+  {
     version: '0.26.4',
     date: '2026-11-06',
     title: 'Zoom that answers the key you press',

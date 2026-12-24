@@ -30,7 +30,7 @@ const MENU = [
       { role: 'quit', label: 'Quit', mac: false },
       // Cmd+W closes the tab here, as it does in a browser; the window gets
       // the shifted one rather than fighting over it.
-      { role: 'close', label: 'Close Window', accel: 'CmdOrCtrl+Shift+W', mac: true },
+      { role: 'close', label: 'Close Window', accel: 'CmdOrCtrl+Shift+W' },
     ],
   },
   {
@@ -118,6 +118,12 @@ const MENU = [
   {
     label: 'Help',
     items: [
+      // F1, not VS Code's Ctrl+K: that already switches connection here, and
+      // nothing else in Cobalt is a chord, so there would be no second key to
+      // wait for. Not Ctrl+/ either — that is toggle-comment in the editor,
+      // and claiming it would quietly take comment toggling away.
+      { id: 'help:shortcuts', label: 'Keyboard Shortcuts…', accel: 'F1' },
+      { sep: true },
       { id: 'help:update', label: 'Check for Updates…' },
       { sep: true },
       { id: 'help:whatsnew', label: "What's New" },

@@ -206,7 +206,12 @@ async function runSmoke(w) {
           const keyCode = parts.pop();
           const modifiers = parts.map((m) => m.toLowerCase());
           w.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
-          w.webContents.sendInputEvent({ type: 'char', keyCode, modifiers });
+          // Only a key that stands for a character gets a char event. A named
+          // key does not produce one on a real keyboard, and sending it anyway
+          // typed the literal text "F1" into the document under test.
+          if (keyCode.length === 1) {
+            w.webContents.sendInputEvent({ type: 'char', keyCode, modifiers });
+          }
           w.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
           await wait(900);
         }
@@ -258,10 +263,13 @@ function buildMenu() {
       };
     }),
   }));
+  // No `windowMenu` role. It brings its own Close item whose accelerator is
+  // Ctrl+W, which beat Close Tab to the key — so Ctrl+W shut the whole app
+  // instead of closing one tab. The Window group in commands.js replaces it
+  // and leaves that key alone.
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(isMac ? [{ role: 'appMenu' }] : []),
     ...groups,
-    { role: 'windowMenu' },
   ]));
 }
 

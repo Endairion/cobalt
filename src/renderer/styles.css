@@ -1469,3 +1469,43 @@ tr.best .bar-fill { background: var(--green); }
 
 .ct-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .ct-actions .hint { color: var(--text-dim); font-size: 11px; }
+
+/* ------------------------- keyboard shortcuts ------------------------- */
+
+.modal.shortcuts-modal { width: 640px; max-width: 96vw; }
+.modal.shortcuts-modal .body { gap: 10px; max-height: 68vh; }
+
+.sc-filter {
+  padding: 7px 10px;
+  background: var(--bg-sunken); border: 1px solid var(--border);
+  border-radius: 7px; outline: none; color: var(--text); user-select: text;
+}
+.sc-filter:focus { border-color: var(--accent); }
+
+.sc-list { display: flex; flex-direction: column; gap: 14px; }
+.sc-group-label {
+  color: var(--text-dim); font-size: 11px; text-transform: uppercase;
+  letter-spacing: 0.06em; padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.sc-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 5px 2px; font-size: 12.5px;
+}
+.sc-row:hover { background: rgba(255, 255, 255, 0.03); border-radius: 5px; }
+.sc-what { flex: 1 1 auto; min-width: 0; }
+.sc-keys { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+.sc-plus { color: var(--text-dim); font-size: 10px; }
+
+.sc-row kbd {
+  display: inline-block; min-width: 20px; text-align: center;
+  padding: 2px 6px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  font-family: var(--mono); font-size: 11px; line-height: 1.4;
+  color: var(--text);
+}
+
+.sc-none { color: var(--text-dim); font-size: 12.5px; padding: 8px 2px; }

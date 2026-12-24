@@ -2,6 +2,7 @@ import { SqlEditor } from './editor.js';
 import { ResultGrid } from './grid.js';
 import * as connections from './connections.js';
 import * as about from './about.js';
+import * as shortcuts from './shortcuts.js';
 import * as perf from './perf.js';
 import { isReadOnlyStatement } from '../shared/sqlkind.js';
 import * as history from './history.js';
@@ -2357,6 +2358,11 @@ el.btnConn.addEventListener('click', () => connections.openConnectionPicker(el.b
 
 /* ------------------------- version & history ------------------------- */
 
+shortcuts.wire({
+  showOverlay: (node) => showOverlay(node),
+  platform: () => api.platform,
+});
+
 about.wire({
   info: () => state.appInfo,
   activeConnection: () => state.conns.get(state.activeConnId) || null,
@@ -2694,6 +2700,7 @@ function openCommandPalette() {
     { label: 'New query tab', run: () => newTab() },
     { label: 'New connection…', run: () => openConnectionDialog(null) },
     { label: 'Manage connections…', run: () => openConnectionManager() },
+    { label: 'Keyboard shortcuts', sub: 'F1', run: () => shortcuts.openShortcuts() },
     { label: 'About Cobalt', sub: 'version & build', run: () => about.openAbout() },
     { label: 'Version history', run: () => about.openChangelog() },
     { label: 'Switch this tab to another connection…', run: () => connections.openConnectionPicker(el.btnConn) },
@@ -2903,6 +2910,7 @@ function menuCommand(cmd) {
   const tab = activeTab();
   switch (cmd) {
     case 'help:update': api.app.checkUpdates(); break;
+    case 'help:shortcuts': shortcuts.openShortcuts(); break;
     case 'help:about': about.openAbout(); break;
     case 'help:changelog': about.openChangelog(); break;
     case 'help:whatsnew': about.openWhatsNew(state.appInfo ? [state.appInfo.releases[0]] : []); break;
