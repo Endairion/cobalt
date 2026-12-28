@@ -13,6 +13,16 @@
 
 const releases = [
   {
+    version: '0.26.7',
+    date: '2026-12-28',
+    title: 'Ask the server to recount',
+    summary: 'Analyze Database, on Ctrl+K Ctrl+A.',
+    changes: [
+      { type: 'added', text: 'Analyze Database on Ctrl+K Ctrl+A. The numbers beside the tables are the planner\u2019s row estimates, and the server only refreshes those when autoanalyze gets round to a table - which waits for 50 changes plus a tenth of the rows, so a small reference table reaches it roughly never. This asks for all of them at once and re-reads the tree afterwards, because doing it without that leaves the sidebar showing exactly what it showed before. Better statistics mean better query plans too.' },
+      { type: 'changed', text: 'It refuses on a read-only connection. Nothing about a row changes, but a connection marked read-only is usually one you did not mean to run maintenance against either.' },
+    ],
+  },
+  {
     version: '0.26.6',
     date: '2026-12-28',
     title: 'The statement that empties a table asks first',
@@ -26,7 +36,6 @@ const releases = [
       { type: 'added', text: 'A button at the end of the tab strip, when there are more tabs than fit, listing every one of them with the current tab ticked. Picking one goes there and scrolls it into view.' },
       { type: 'added', text: 'Close All Tabs on Ctrl+K Ctrl+W and Close Other Tabs on Ctrl+K W, which are VS Code\u2019s own bindings. One question covers the lot rather than one per tab, and the tabs carrying staged edits are named in it, since "3 tabs" is not enough to decide on.' },
       { type: 'added', text: 'Open Database on Ctrl+K Ctrl+D, which was only on the connection row until now, and Show Table DDL on Ctrl+K Ctrl+T for whichever table you are browsing or querying - the thing you reach for mid-query when you cannot remember whether a column is text or varchar.' },
-      { type: 'added', text: 'Analyze Database on Ctrl+K Ctrl+A. The numbers beside the tables are the planner\u2019s row estimates, and the server only refreshes those when autoanalyze gets round to a table - which waits for 50 changes plus a tenth of the rows, so a small reference table reaches it roughly never. This asks for all of them at once and re-reads the tree afterwards, because doing it without that leaves the sidebar showing exactly what it showed before. Better statistics mean better query plans too.' },
       { type: 'added', text: 'The sidebar folds away, by Ctrl+B as in VS Code or by the button beside the menu - which stays put when the sidebar does not, so there is a way back without knowing the key. The editor and the grid take the space, the width you chose is remembered, and so is whether it was folded.' },
       { type: 'changed', text: 'The second key of a chord is matched as pressed first and only then with Ctrl added, so Ctrl+K S still reaches the shortcuts list while Ctrl+K W and Ctrl+K Ctrl+W stay the different things they are in VS Code.' },
     ],
