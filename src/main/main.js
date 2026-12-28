@@ -370,6 +370,7 @@ handle('conn:schema', (id) => manager.schemaTree(id));
 handle('conn:fks', (id) => manager.foreignKeys(id));
 handle('conn:ddl', (id, schema, table) => manager.tableDdl(id, schema, table));
 handle('conn:runDdl', (id, sql) => manager.ddl(id, sql));
+handle('conn:analyze', (id) => manager.analyzeAll(id));
 handle('conn:import', (id, spec) => manager.importRows(id, spec));
 handle('conn:processList', (id) => manager.processList(id));
 handle('conn:serverStats', (id) => manager.serverStats(id));

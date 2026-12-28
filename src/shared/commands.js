@@ -92,6 +92,7 @@ const MENU = [
       { sep: true },
       { id: 'focus:editor', label: 'Focus Editor', accel: 'CmdOrCtrl+E' },
       { id: 'schema:ddl', label: 'Show Table DDL', chord: 'Ctrl+K Ctrl+T' },
+      { id: 'schema:analyze', label: 'Analyze Database', chord: 'Ctrl+K Ctrl+A' },
       { id: 'schema:refresh', label: 'Refresh Schema', accel: 'CmdOrCtrl+R' },
       { sep: true },
       { id: 'tab:next', label: 'Next Tab', accel: 'Ctrl+Tab' },

@@ -360,6 +360,15 @@ const driver = {
 
   /* --------------------------- introspection --------------------------- */
 
+  /**
+   * MySQL has no bare ANALYZE: it wants the tables named, so the caller passes
+   * the list. One statement takes all of them.
+   */
+  analyzeSql(tables) {
+    if (!tables || !tables.length) return null;
+    return `ANALYZE TABLE ${tables.map((t) => this.qualify(t.schema, t.table)).join(', ')};`;
+  },
+
   async schemaTree(pool) {
     const current = await pool.query('select database() as db');
     const db = current.rows[0].db;

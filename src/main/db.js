@@ -758,6 +758,46 @@ class Manager {
    * goes on the pool, on its own, and it obeys the read-only flag for the same
    * reason applyChanges does — the flag has to hold even if the renderer asks.
    */
+  /**
+   * Bring the row estimates up to date.
+   *
+   * The numbers beside the tables come from the planner's statistics, and the
+   * server only refreshes those when it gets round to the table — autoanalyze
+   * waits for 50 changes plus a tenth of the rows, which a small reference
+   * table reaches roughly never. So this is the way to ask for all of them.
+   *
+   * It goes through the same read-only check as any other write. Nothing about
+   * a row changes, but a connection marked read-only is usually one you did
+   * not mean to run maintenance against either.
+   */
+  async analyzeAll(id) {
+    const conn = this.get(id);
+    if (conn.config && conn.config.readOnly) {
+      throw new Error(`Connection "${conn.config.name || conn.id}" is marked read-only.`);
+    }
+    if (typeof conn.driver.analyzeSql !== 'function') {
+      throw new Error(`${conn.driver.label} cannot do this.`);
+    }
+
+    // Only the engines that need a list pay for building one.
+    let tables = [];
+    if (conn.driver.analyzeSql.length > 0) {
+      const tree = await this.schemaTree(id);
+      for (const sch of tree.schemas) {
+        for (const r of sch.relations) {
+          if (r.kind === 'r' || r.kind === 'p') tables.push({ schema: sch.name, table: r.name });
+        }
+      }
+    }
+
+    const sql = conn.driver.analyzeSql(tables);
+    if (!sql) throw new Error('No tables to analyze.');
+
+    const started = Date.now();
+    await conn.pool.query(sql);
+    return { tables: tables.length, elapsedMs: Date.now() - started };
+  }
+
   async ddl(id, sql) {
     const conn = this.get(id);
     if (conn.config && conn.config.readOnly) {

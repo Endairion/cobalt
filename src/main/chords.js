@@ -41,6 +41,7 @@ const PREFIXES = {
       'mod+c': 'connection:switch',
       'mod+d': 'connection:database',
       'mod+t': 'schema:ddl',
+      'mod+a': 'schema:analyze',
       'mod+w': 'tab:closeAll',
       w: 'tab:closeOthers',
     },

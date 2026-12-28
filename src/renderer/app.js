@@ -294,6 +294,31 @@ function toggleSidebar(show) {
   if (tab && tab.grid) tab.grid.render();
 }
 
+/**
+ * Ask the server to recount, then re-read the tree so you can see that it did.
+ *
+ * The numbers beside the tables are the planner's estimates, and the server
+ * only refreshes them when it gets round to the table. Doing this without the
+ * refresh afterwards would leave the sidebar showing exactly what it showed
+ * before, which looks like nothing happened.
+ */
+async function analyzeDatabase() {
+  const connId = state.activeConnId;
+  const conn = connId ? state.conns.get(connId) : null;
+  if (!conn) { toast('No connection.'); return; }
+
+  setStatus('Updating statistics…');
+  try {
+    const r = await api.connections.analyze(connId);
+    await loadSchema(connId);
+    toast(`Statistics updated · ${fmtMs(r.elapsedMs)}`, 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    setStatus('');
+  }
+}
+
 /** The database picker, from the keyboard rather than the connection's row. */
 function openDatabaseForActive() {
   const connId = state.activeConnId;
@@ -3161,6 +3186,7 @@ function menuCommand(cmd) {
     case 'tab:closeOthers': closeOtherTabs(); break;
     case 'connection:database': openDatabaseForActive(); break;
     case 'schema:ddl': showTableDdl(); break;
+    case 'schema:analyze': analyzeDatabase(); break;
     case 'help:shortcuts': shortcuts.openShortcuts(); break;
     case 'help:about': about.openAbout(); break;
     case 'help:changelog': about.openChangelog(); break;

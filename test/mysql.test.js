@@ -346,6 +346,29 @@ const check = async (label, fn) => {
     await m.ddl(id, 'drop table tmp_import');
   });
 
+  console.log('\nasking each engine to recount');
+
+  // Postgres takes a bare ANALYZE; MySQL wants the tables named. db.js decides
+  // whether to build the list from the function's arity, so the shapes matter
+  // as much as the SQL: give postgres a parameter and it would start gathering
+  // a list it never uses; take MySQL's away and it would analyze nothing.
+  check('Postgres needs no list, MySQL does', () => {
+    const pg = require('../src/main/drivers/postgres');
+    const my = require('../src/main/drivers/mysql');
+    assert.strictEqual(pg.analyzeSql.length, 0, 'postgres takes no argument');
+    assert.strictEqual(my.analyzeSql.length, 1, 'mysql takes the tables');
+    assert.strictEqual(pg.analyzeSql(), 'ANALYZE;');
+  });
+
+  check('MySQL names every table, quoting the ones that need it', () => {
+    const my = require('../src/main/drivers/mysql');
+    assert.strictEqual(
+      my.analyzeSql([{ schema: 'shop', table: 'orders' }, { schema: 'shop', table: 'order' }]),
+      'ANALYZE TABLE `shop`.`orders`, `shop`.`order`;');
+    assert.strictEqual(my.analyzeSql([]), null, 'and asks for nothing when there is nothing');
+    assert.strictEqual(my.analyzeSql(), null);
+  });
+
   await m.closeAll();
   console.log(`\n${process.exitCode ? 'failures above' : `all ${n} checks passed`}\n`);
   process.exit(process.exitCode || 0);

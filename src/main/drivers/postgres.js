@@ -430,6 +430,14 @@ const driver = {
     return ddl;
   },
 
+  /**
+   * Refresh the planner's statistics for the whole database.
+   *
+   * Postgres takes a bare ANALYZE for everything, so the table list is not
+   * needed here. It reads data and rewrites statistics; no row changes.
+   */
+  analyzeSql() { return 'ANALYZE;'; },
+
   async tableStats(pool, schema, table) {
     const r = await pool.query(
       `select pg_size_pretty(pg_total_relation_size($1::regclass)) as total_size,
