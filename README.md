@@ -195,7 +195,10 @@ reading either list: `Ctrl+Shift+L` worked until you had text selected, because 
 did "select all occurrences" claim it. Keys that mean something in any text box, like
 `Ctrl+Backspace`, stay with the editor and the app's shortcut moves instead. Every
 accelerator is pressed for real in `test/accelui.js`. `F1` lists every one of them in
-a searchable panel, built from the same tree, so the list cannot be out of date.
+a searchable panel, built from the same tree, so the list cannot be out of date, and
+so does `Ctrl+K Ctrl+S`. Two-key shortcuts are handled in `src/main/chords.js`, because
+a menu accelerator is one combination and fires the moment it is pressed: `Ctrl+K` is
+taken before any accelerator sees it, and the second key decides what happens.
 
 A role's own accelerator is its own problem too. Electron's window menu supplies a
 Close whose key is `Ctrl+W`, which beat Close Tab to it and shut the whole app; its

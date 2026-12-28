@@ -47,6 +47,23 @@ const run = (file, js, keys) => new Promise((resolve) => {
   setTimeout(() => p.kill(), 90000);
 });
 
+/**
+ * A menu accelerator needs the window to actually hold the foreground, and
+ * Windows will not grant that to every app launched in a row — the same reason
+ * accelui presses each key several times. A chord does not need it, because
+ * sendInputEvent reaches before-input-event whether the window is in front or
+ * not, so only the F1 runs retry.
+ */
+const runUntil = async (file, js, keys, ok) => {
+  let last = null;
+  for (let i = 0; i < 4; i++) {
+    last = await run(file, js, keys);
+    if (ok(last)) return last;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return last;
+};
+
 let fails = 0;
 const expect = (cond, label) => {
   console.log(`  ${cond ? 'ok  ' : 'FAIL'} ${label}`);
@@ -65,13 +82,14 @@ const TABS = '(async () => ({ tabs: window.__cobalt().tabs.map(t => t.title) }))
   // The window used to go with it: Electron's windowMenu role brought a Close
   // item whose accelerator is Ctrl+W, and it beat Close Tab to the key. The
   // telling symptom is no answer at all, because the window is gone.
-  const after = await run('sc-ctrlw.png', TABS, 'control+W');
+  const after = await runUntil('sc-ctrlw.png', TABS, 'control+W',
+    (r) => r.answered && r.tabs.length === 2);
   if (!after.ok) fails++;
   expect(after.answered, 'the window is still there afterwards');
   expect(JSON.stringify(after.tabs) === '["one","three"]',
     `and only the open tab closed (got ${JSON.stringify(after.tabs)})`);
 
-  const shifted = await run('sc-ctrlshiftw.png', TABS, 'control+shift+W');
+  const shifted = await runUntil('sc-ctrlshiftw.png', TABS, 'control+shift+W', (r) => !r.answered);
   expect(!shifted.answered, 'Ctrl+Shift+W is the one that closes the window');
 
   console.log('\nF1 shows every shortcut there is');
@@ -92,7 +110,10 @@ const TABS = '(async () => ({ tabs: window.__cobalt().tabs.map(t => t.title) }))
     };
   })()`;
 
-  const panel = await run('sc-panel.png', READ, 'F1');
+  // A whole read, not just an open panel: under load one run came back with
+  // the first three groups only, and a torn read should retry rather than
+  // fail. A real drop still fails every attempt.
+  const panel = await runUntil('sc-panel.png', READ, 'F1', (r) => r.open && (r.rows || []).length > 30);
   if (!panel.ok) fails++;
   expect(panel.open === true, 'F1 opens it');
   // The seeded workspace opens on the second tab, so this is its untouched
@@ -108,7 +129,8 @@ const TABS = '(async () => ({ tabs: window.__cobalt().tabs.map(t => t.title) }))
     `Close Tab is shown as Ctrl+W (got ${JSON.stringify((find('Close Tab') || {}).keys)})`);
   expect((find('Close Window') || {}).keys === 'Ctrl+Shift+W',
     `and Close Window as Ctrl+Shift+W (got ${JSON.stringify((find('Close Window') || {}).keys)})`);
-  expect((find('Keyboard Shortcuts…') || {}).keys === 'F1', 'the list includes how to open the list');
+  expect(/F1/.test((find('Keyboard Shortcuts…') || {}).keys || ''),
+    `the list includes how to open the list (got ${JSON.stringify((find('Keyboard Shortcuts…') || {}).keys)})`);
 
   // These work without being registered as accelerators, so a list built only
   // from `accel` would leave them out and quietly be wrong.
@@ -139,7 +161,7 @@ const TABS = '(async () => ({ tabs: window.__cobalt().tabs.map(t => t.title) }))
     };
   })()`;
 
-  const filtered = await run('sc-filter.png', FILTER, 'F1');
+  const filtered = await runUntil('sc-filter.png', FILTER, 'F1', (r) => r.focused !== undefined);
   if (!filtered.ok) fails++;
   expect(filtered.focused === true, 'the filter box has the caret already');
   expect(JSON.stringify(filtered.byName) === '["Zoom In","Zoom Out"]',
@@ -147,6 +169,57 @@ const TABS = '(async () => ({ tabs: window.__cobalt().tabs.map(t => t.title) }))
   expect(filtered.byKeyCount > 3, `and you can search by key too (got ${filtered.byKeyCount} for "Ctrl+Shift")`);
   expect(filtered.none === true && filtered.noneShown === true,
     'a search that matches nothing says so rather than showing an empty box');
+
+  console.log('\nCtrl+K is a chord, the way VS Code does it');
+
+  const CHORD_READ = `(async () => {
+    const m = document.querySelector('.shortcuts-modal');
+    const hint = document.getElementById('chord-hint');
+    return {
+      open: !!m,
+      hintShown: !hint.hidden,
+      hintText: hint.textContent,
+      sql: window.__cobaltGetSql(),
+    };
+  })()`;
+
+  const chord = await run('sc-chord.png', CHORD_READ, 'control+k,control+s');
+  if (!chord.ok) fails++;
+  expect(chord.open === true, 'Ctrl+K then Ctrl+S opens the shortcuts');
+  expect(chord.hintShown === false, 'and the waiting hint is gone again');
+  expect(chord.sql === 'select 2;',
+    `with neither key typed into the editor (got ${JSON.stringify(chord.sql)})`);
+
+  const bare = await run('sc-chord-wait.png', CHORD_READ, 'control+k');
+  if (!bare.ok) fails++;
+  expect(bare.open === false, 'Ctrl+K on its own opens nothing');
+  expect(bare.hintShown === true, 'it says it is waiting');
+  expect(/Ctrl\+K/.test(bare.hintText || '') && /second key/.test(bare.hintText || ''),
+    `and what for (got ${JSON.stringify(bare.hintText)})`);
+
+  // Pressing the prefix by accident must cost nothing.
+  const escaped = await run('sc-chord-escape.png', CHORD_READ, 'control+k,Escape');
+  if (!escaped.ok) fails++;
+  expect(escaped.open === false && escaped.hintShown === false,
+    'Escape calls the whole thing off');
+
+  const lapsed = await run('sc-chord-stray.png', CHORD_READ, 'control+k,control+i');
+  if (!lapsed.ok) fails++;
+  expect(lapsed.open === false && lapsed.hintShown === false,
+    'and a key that means nothing in the chord ends it too');
+
+  console.log('\nand both ways in are listed');
+
+  const listed = await runUntil('sc-chord-listed.png', READ, 'F1',
+    (r) => r.open && (r.rows || []).length > 30);
+  if (!listed.ok) fails++;
+  const row = (listed.rows || []).find((r) => r.what === 'Keyboard Shortcuts…');
+  expect(row && /F1/.test(row.keys), `F1 is shown (got ${JSON.stringify(row && row.keys)})`);
+  expect(row && /Ctrl\+K/.test(row.keys) && /Ctrl\+S/.test(row.keys),
+    `and so is the chord (got ${JSON.stringify(row && row.keys)})`);
+  const switcher = (listed.rows || []).find((r) => r.what === 'Switch Connection…');
+  expect(switcher && /Ctrl\+K/.test(switcher.keys) && /Ctrl\+C/.test(switcher.keys),
+    `Switch Connection shows its new chord (got ${JSON.stringify(switcher && switcher.keys)})`);
 
   console.log(`\n${fails ? `${fails} failed` : 'all checks passed'}\n`);
   process.exit(fails ? 1 : 0);

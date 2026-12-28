@@ -11,6 +11,7 @@ const pkg = require('../../package.json');
 const { menuFor, roleNames } = require('../shared/commands');
 const updates = require('./updates');
 const zoom = require('./zoom');
+const chords = require('./chords');
 
 const isMac = process.platform === 'darwin';
 const manager = new Manager();
@@ -47,9 +48,20 @@ function createWindow() {
   // Put back the size everything was last left at, before anything is drawn.
   win.webContents.on('did-finish-load', () => zoom.restore(win, store));
 
-  // Every zoom key, taken before the menu roles get it, and the wheel, which
-  // Chromium reports but deliberately leaves for the app to act on.
+  // Two-key shortcuts first: Ctrl+K has to be caught before anything acts on
+  // it, since on its own it means "wait and see".
+  chords.wire({
+    onPending: (label) => {
+      if (win && !win.isDestroyed()) win.webContents.send('chord', label);
+    },
+  });
+
+  // Then every zoom key, taken before the menu roles get it, and the wheel,
+  // which Chromium reports but deliberately leaves for the app to act on.
   win.webContents.on('before-input-event', (e, input) => {
+    const chord = chords.handle(input);
+    if (chord.command) send(chord.command);
+    if (chord.swallow) { e.preventDefault(); return; }
     if (zoom.handleKey(win, input)) e.preventDefault();
   });
   win.webContents.on('zoom-changed', (_e, direction) => zoom.handleWheel(win, direction));

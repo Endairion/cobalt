@@ -19,7 +19,10 @@ const MENU = [
     items: [
       { id: 'connection:new', label: 'New Connection…', accel: 'CmdOrCtrl+N' },
       { id: 'connection:manage', label: 'Manage Connections…', accel: 'CmdOrCtrl+Shift+O' },
-      { id: 'connection:switch', label: 'Switch Connection…', accel: 'CmdOrCtrl+K' },
+      // Ctrl+K is a prefix now rather than a shortcut of its own, so this
+      // moved under it. `chord` is shown and never registered: an Electron
+      // accelerator cannot be two keys.
+      { id: 'connection:switch', label: 'Switch Connection…', chord: 'Ctrl+K Ctrl+C' },
       { sep: true },
       { id: 'tab:new', label: 'New Query Tab', accel: 'CmdOrCtrl+T' },
       { id: 'tab:close', label: 'Close Tab', accel: 'CmdOrCtrl+W' },
@@ -118,11 +121,10 @@ const MENU = [
   {
     label: 'Help',
     items: [
-      // F1, not VS Code's Ctrl+K: that already switches connection here, and
-      // nothing else in Cobalt is a chord, so there would be no second key to
-      // wait for. Not Ctrl+/ either — that is toggle-comment in the editor,
-      // and claiming it would quietly take comment toggling away.
-      { id: 'help:shortcuts', label: 'Keyboard Shortcuts…', accel: 'F1' },
+      // Ctrl+K Ctrl+S is VS Code's, and F1 is here as the one-key way in.
+      // Not Ctrl+/ — that is toggle-comment in the editor, and claiming it
+      // would quietly take comment toggling away.
+      { id: 'help:shortcuts', label: 'Keyboard Shortcuts…', accel: 'F1', chord: 'Ctrl+K Ctrl+S' },
       { sep: true },
       { id: 'help:update', label: 'Check for Updates…' },
       { sep: true },

@@ -3,15 +3,17 @@
 Generated from `src/shared/changelog.js` by `npm run changelog` — edit that file, not this one.
 The same data is what the app shows under Help → What's New.
 
-## 0.26.5 — Ctrl+W closes the tab, and F1 says what every key does
+## 0.26.5 — Ctrl+W closes the tab, and Ctrl+K Ctrl+S lists every key
 *2026-12-24*
 
-The shortcut that shut the whole app now closes one tab.
+The shortcut that shut the whole app now closes one tab, and there is a list of all of them.
 
 ### Added
-- F1 opens a searchable list of every keyboard shortcut, grouped the way the menus are, filtered by what a command does or by the key itself. It is built from the same command tree the menus are, so it cannot drift from what the keys really do.
+- A searchable list of every keyboard shortcut, grouped the way the menus are, filtered by what a command does or by the key itself. Ctrl+K Ctrl+S opens it, as it does in VS Code, and so does F1. It is built from the same command tree the menus are, so it cannot drift from what the keys really do.
+- Two-key shortcuts. Ctrl+K on its own now waits for a second key and says so, rather than doing something immediately. A key that means nothing after it goes on to do its usual job instead of being swallowed, Escape calls it off, and the wait lapses after a few seconds so a prefix pressed by accident cannot sit there ready to eat the next keystroke.
 
 ### Changed
+- Switch Connection moved from Ctrl+K to Ctrl+K Ctrl+C, since Ctrl+K is the prefix now. It is still under the key you already press for it.
 - The list includes shortcuts that work without being registered, such as the zoom keys, which a list built only from the registered ones would quietly leave out.
 
 ### Fixed

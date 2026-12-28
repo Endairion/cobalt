@@ -20,7 +20,7 @@ function groupItems(group, platform) {
       label: it.label,
       // A hint is a key the main process could not register but that works
       // anyway, through a role's own accelerator or a key handler.
-      sub: formatAccel(it.accel || it.hint, platform),
+      sub: formatAccel(it.accel || it.hint || it.chord, platform),
       run: () => (it.role ? ctx.role(it.role) : ctx.command(it.id)),
     };
   });

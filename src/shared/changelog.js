@@ -15,11 +15,13 @@ const releases = [
   {
     version: '0.26.5',
     date: '2026-12-24',
-    title: 'Ctrl+W closes the tab, and F1 says what every key does',
-    summary: 'The shortcut that shut the whole app now closes one tab.',
+    title: 'Ctrl+W closes the tab, and Ctrl+K Ctrl+S lists every key',
+    summary: 'The shortcut that shut the whole app now closes one tab, and there is a list of all of them.',
     changes: [
       { type: 'fixed', text: 'Ctrl+W shut the entire application instead of closing a tab. Electron\u2019s window menu brings its own Close item, and its accelerator is Ctrl+W, which beat Close Tab to the key. That menu is gone; Close Window is in the File menu where it belongs, on Ctrl+Shift+W, the way a browser does it.' },
-      { type: 'added', text: 'F1 opens a searchable list of every keyboard shortcut, grouped the way the menus are, filtered by what a command does or by the key itself. It is built from the same command tree the menus are, so it cannot drift from what the keys really do.' },
+      { type: 'added', text: 'A searchable list of every keyboard shortcut, grouped the way the menus are, filtered by what a command does or by the key itself. Ctrl+K Ctrl+S opens it, as it does in VS Code, and so does F1. It is built from the same command tree the menus are, so it cannot drift from what the keys really do.' },
+      { type: 'added', text: 'Two-key shortcuts. Ctrl+K on its own now waits for a second key and says so, rather than doing something immediately. A key that means nothing after it goes on to do its usual job instead of being swallowed, Escape calls it off, and the wait lapses after a few seconds so a prefix pressed by accident cannot sit there ready to eat the next keystroke.' },
+      { type: 'changed', text: 'Switch Connection moved from Ctrl+K to Ctrl+K Ctrl+C, since Ctrl+K is the prefix now. It is still under the key you already press for it.' },
       { type: 'changed', text: 'The list includes shortcuts that work without being registered, such as the zoom keys, which a list built only from the registered ones would quietly leave out.' },
     ],
   },

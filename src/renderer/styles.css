@@ -1509,3 +1509,14 @@ tr.best .bar-fill { background: var(--green); }
 }
 
 .sc-none { color: var(--text-dim); font-size: 12.5px; padding: 8px 2px; }
+
+/* A half-pressed two-key shortcut, and how they are drawn in the list. */
+.chord-hint {
+  margin-left: 12px; padding: 1px 8px;
+  background: var(--accent); color: #fff;
+  border-radius: 4px; font-size: 11px; white-space: nowrap;
+}
+.sc-then, .sc-or {
+  color: var(--text-dim); font-size: 10px;
+  padding: 0 5px; text-transform: uppercase; letter-spacing: 0.04em;
+}

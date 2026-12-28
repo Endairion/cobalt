@@ -99,6 +99,13 @@ contextBridge.exposeInMainWorld('cobalt', {
     ackAsk: (id) => ipcRenderer.send('ui:ask:ack', id),
     replyAsk: (id, answer) => ipcRenderer.send('ui:ask:reply', id, answer),
     onUpdateStatus: (fn) => ipcRenderer.on('update:status', (_e, payload) => fn(payload)),
+    // "Ctrl+K was pressed, waiting for the second key" — or null when the
+    // wait is over, one way or the other.
+    onChord: (fn) => {
+      const listener = (_e, label) => fn(label);
+      ipcRenderer.on('chord', listener);
+      return () => ipcRenderer.removeListener('chord', listener);
+    },
     onMenu: (fn) => {
       const listener = (_e, cmd) => fn(cmd);
       ipcRenderer.on('menu', listener);

@@ -40,6 +40,7 @@ const el = {
   inspResizer: $('insp-resizer'),
   statusLeft: $('status-left'),
   statusRight: $('status-right'),
+  chordHint: $('chord-hint'),
   overlay: $('overlay'),
   toastHost: $('toast-host'),
   btnRun: $('btn-run'),
@@ -2963,6 +2964,15 @@ function menuCommand(cmd) {
 }
 
 api.ui.onMenu(menuCommand);
+
+// A half-pressed two-key shortcut says so, the way VS Code does. Without it
+// the app looks like it ignored the key.
+if (api.ui.onChord) {
+  api.ui.onChord((label) => {
+    el.chordHint.hidden = !label;
+    el.chordHint.textContent = label ? `${label} — waiting for the second key` : '';
+  });
+}
 
 // The main process has questions of its own — an update is ready, a check
 // failed — and a Windows message box for those would look just as out of place.

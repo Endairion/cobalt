@@ -29,10 +29,12 @@ export function rows(platform) {
     .map((g) => ({
       label: g.label,
       items: g.items
-        .filter((it) => !it.sep && (it.accel || it.hint))
+        .filter((it) => !it.sep && (it.accel || it.hint || it.chord))
         .map((it) => ({
           label: it.label,
-          keys: formatAccel(it.accel || it.hint, platform),
+          keys: formatAccel(it.accel || it.hint || it.chord, platform),
+          // Shown as a second way in, when there is a one-key one as well.
+          also: it.accel && it.chord ? formatAccel(it.chord, platform) : '',
         })),
     }))
     .filter((g) => g.items.length);
@@ -43,6 +45,15 @@ const caps = (keys, platform) => (platform === 'darwin'
   // The mac spelling is already a run of symbols with no separator.
   ? [keys]
   : keys.split('+'));
+
+/**
+ * One shortcut, as key caps. A two-key one like `Ctrl+K Ctrl+S` is drawn as
+ * two groups with a space between, because that is what you do: press one,
+ * then the other.
+ */
+const keyCaps = (keys, platform) => String(keys).split(' ')
+  .map((part) => caps(part, platform).map((k) => `<kbd>${esc(k)}</kbd>`).join('<span class="sc-plus">+</span>'))
+  .join('<span class="sc-then">then</span>');
 
 export function openShortcuts() {
   const platform = ctx.platform();
@@ -76,15 +87,16 @@ export function openShortcuts() {
     listEl.innerHTML = groups.map((g) => {
       const items = g.items.filter((it) => !want
         || it.label.toLowerCase().includes(want)
-        || it.keys.toLowerCase().includes(want));
+        || it.keys.toLowerCase().includes(want)
+        || (it.also && it.also.toLowerCase().includes(want)));
       if (!items.length) return '';
       shown += items.length;
       return `<div class="sc-group">
         <div class="sc-group-label">${esc(g.label)}</div>
         ${items.map((it) => `<div class="sc-row">
           <span class="sc-what">${esc(it.label)}</span>
-          <span class="sc-keys">${caps(it.keys, platform)
-    .map((k) => `<kbd>${esc(k)}</kbd>`).join('<span class="sc-plus">+</span>')}</span>
+          <span class="sc-keys">${keyCaps(it.keys, platform)}${it.also
+    ? `<span class="sc-or">or</span>${keyCaps(it.also, platform)}` : ''}</span>
         </div>`).join('')}
       </div>`;
     }).join('');
