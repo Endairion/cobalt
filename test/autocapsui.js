@@ -150,13 +150,24 @@ const CASES = [
   // document rather than a lowercase one: what would fail here is an extension
   // that capitalized in a transaction of its own outside the history, leaving
   // SELECT sitting there after everything that typed it had been undone.
-  const undo = await run('caps-undo.png', `(async () => {
-    const w = (ms) => new Promise(r => setTimeout(r, ms));
-    await w(300);
-    return { after: window.__cobaltGetSql() };
-  })()`, ['--smoke-type=select a from t where x = ', '--smoke-keys=control+Z']);
+  //
+  // Ctrl+Z is a menu accelerator, and an accelerator needs the window to hold
+  // the foreground, which Windows will not grant to every app launched in a
+  // row. A press that never arrived leaves the typing in place and looks
+  // exactly like a failure, so it gets a few goes; a real one fails them all.
+  let undo = null;
+  let u = {};
+  for (let i = 0; i < 4; i++) {
+    undo = await run('caps-undo.png', `(async () => {
+      const w = (ms) => new Promise(r => setTimeout(r, ms));
+      await w(300);
+      return { after: window.__cobaltGetSql() };
+    })()`, ['--smoke-type=select a from t where x = ', '--smoke-keys=control+Z']);
+    u = readJs(undo.out);
+    if (u.after === '') break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
   if (!undo.ok) fails++;
-  const u = readJs(undo.out);
   expect(u.after === '', `undo took the whole burst, capitals included (got ${JSON.stringify(u.after)})`);
 
   console.log(`\n${fails ? `${fails} failed` : 'all checks passed'}\n`);

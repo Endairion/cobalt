@@ -5,6 +5,7 @@ import * as about from './about.js';
 import * as shortcuts from './shortcuts.js';
 import * as perf from './perf.js';
 import { isReadOnlyStatement } from '../shared/sqlkind.js';
+import { unguardedWrites, describe as describeWrite } from '../shared/sqlguard.js';
 import * as history from './history.js';
 import { showMenu } from './menu.js';
 import { validateWhere, andWith } from '../shared/whereclause.js';
@@ -29,6 +30,8 @@ const el = {
   sidebarFoot: $('sidebar-foot'),
   sidebarResizer: $('sidebar-resizer'),
   tabstrip: $('tabstrip'),
+  tabOverflow: $('tab-overflow'),
+  sidebarToggle: $('sidebar-toggle'),
   workarea: $('workarea'),
   editorHost: $('editor-host'),
   editorHint: $('editor-hint'),
@@ -215,6 +218,112 @@ async function closeTab(id) {
   saveWorkspace();
 }
 
+/**
+ * Close a lot of tabs at once.
+ *
+ * One question for the lot of them, not one per tab: being asked the same
+ * thing fifteen times is how people learn to click through dialogs, and the
+ * answer was always going to be the same anyway. The tabs carrying staged
+ * edits are named, because "3 tabs" is not enough to decide on.
+ */
+async function closeTabs(doomed, { what }) {
+  if (!doomed.length) { toast(`No ${what} to close.`); return; }
+
+  const dirty = doomed.filter((t) => t.grid && t.grid.dirtyCount());
+  if (dirty.length) {
+    const ok = await confirm.ask({
+      title: 'Uncommitted changes',
+      message: dirty.length === 1
+        ? `"${dirty[0].title}" has ${dirty[0].grid.changeSummary()} that have not been committed.`
+        : `${dirty.length} of these tabs have changes that have not been committed.`,
+      detail: dirty.map((t) => `${t.title} — ${t.grid.changeSummary()}`).join('\n'),
+      confirmLabel: `Discard and close ${doomed.length}`,
+      destructive: true,
+      code: dirty.length > 1,
+    });
+    if (!ok) return;
+  }
+
+  for (const tab of doomed) {
+    if (tab.connId) api.query.release(tab.connId, tab.id).catch(() => {});
+    if (tab.grid) tab.grid.destroy();
+  }
+  const gone = new Set(doomed.map((t) => t.id));
+  state.tabs = state.tabs.filter((t) => !gone.has(t.id));
+
+  if (!state.tabs.length) {
+    // The window is never left with nothing in it.
+    state.activeTabId = null;
+    newTab();
+    return;
+  }
+  if (gone.has(state.activeTabId)) {
+    state.activeTabId = state.tabs[0].id;
+    editor.swapState(state.tabs[0].editorState);
+  }
+  renderTabs();
+  renderResults();
+  updateToolbar();
+  applyWorkareaMode();
+  saveWorkspace();
+  toast(`Closed ${doomed.length} tab${doomed.length === 1 ? '' : 's'}.`);
+}
+
+const closeAllTabs = () => closeTabs([...state.tabs], { what: 'tabs' });
+const closeOtherTabs = () => closeTabs(
+  state.tabs.filter((t) => t.id !== state.activeTabId), { what: 'other tabs' });
+
+/**
+ * Hide the tree, for a laptop screen where it is eating a third of the width.
+ *
+ * A class rather than a width of zero: the resizer goes with it, so there is
+ * no invisible one-pixel strip left behind to catch the pointer, and the width
+ * you chose is still there when it comes back.
+ */
+function toggleSidebar(show) {
+  const next = show === undefined ? !state.sidebarHidden : !show;
+  state.sidebarHidden = next;
+  document.body.classList.toggle('no-sidebar', next);
+  if (el.sidebarToggle) {
+    el.sidebarToggle.setAttribute('aria-pressed', String(!next));
+    el.sidebarToggle.title = next ? 'Show sidebar (Ctrl+B)' : 'Hide sidebar (Ctrl+B)';
+  }
+  saveWorkspace();
+  // The grid measures itself against the space it has.
+  const tab = activeTab();
+  if (tab && tab.grid) tab.grid.render();
+}
+
+/** The database picker, from the keyboard rather than the connection's row. */
+function openDatabaseForActive() {
+  const connId = state.activeConnId;
+  if (!connId || !state.conns.has(connId)) { toast('No connection to switch database on.'); return; }
+  const row = el.tree.querySelector(`[data-dbpicker="${connId}"]`)
+    || el.tree.querySelector('.tree-row.conn.live')
+    || el.tree;
+  openDatabasePicker(connId, row);
+}
+
+/**
+ * The DDL of whatever table you are looking at: the one being browsed, or the
+ * one the result came from. Typing a query about a table is exactly when you
+ * cannot remember whether the column is text or varchar.
+ */
+async function showTableDdl() {
+  const tab = activeTab();
+  if (!tab || !tab.connId) { toast('No connection.'); return; }
+  const res = tab.results[tab.activeResult];
+  const source = tab.source || (res && res.source);
+  if (!source || !source.table) {
+    toast('No table here — browse one, or run a query that reads from a single table.');
+    return;
+  }
+  try {
+    const text = await api.connections.ddl(tab.connId, source.schema, source.table);
+    newTab({ title: `${source.table} DDL`, sql: `${text}\n`, connId: tab.connId });
+  } catch (err) { toast(err.message, 'err'); }
+}
+
 function cycleTab(delta) {
   if (state.tabs.length < 2) return;
   const i = state.tabs.findIndex((t) => t.id === state.activeTabId);
@@ -236,7 +345,71 @@ function renderTabs() {
   });
   parts.push('<button class="tab-add" id="tab-add" title="New tab (Ctrl+T)">+</button>');
   el.tabstrip.innerHTML = parts.join('');
+  showActiveTab();
+  updateTabOverflow();
 }
+
+/**
+ * Keep the tab you are on where you can see it.
+ *
+ * `scrollIntoView` on its own jumps the whole strip around when the tab is
+ * already visible, so this only moves when it has to, and only as far as it
+ * has to.
+ */
+function showActiveTab() {
+  const tab = el.tabstrip.querySelector('.tab.active');
+  if (!tab) return;
+  const strip = el.tabstrip.getBoundingClientRect();
+  const at = tab.getBoundingClientRect();
+  if (at.left < strip.left) el.tabstrip.scrollLeft -= strip.left - at.left;
+  else if (at.right > strip.right) el.tabstrip.scrollLeft += at.right - strip.right;
+}
+
+/** The button only appears when there is something it could show you. */
+function updateTabOverflow() {
+  if (!el.tabOverflow) return;
+  const strip = el.tabstrip;
+  const hidden = strip.scrollWidth - strip.clientWidth > 2;
+  el.tabOverflow.hidden = !hidden;
+  if (hidden) el.tabOverflow.title = `All ${state.tabs.length} tabs`;
+  // Fade whichever end has more behind it, so a half-cut tab reads as "there
+  // is more this way" rather than as a rendering fault.
+  strip.classList.toggle('fade-left', hidden && strip.scrollLeft > 2);
+  strip.classList.toggle('fade-right',
+    hidden && strip.scrollLeft < strip.scrollWidth - strip.clientWidth - 2);
+}
+
+/** Every tab at once, for when the strip has run out of room. */
+function openTabList(anchor) {
+  showMenu([
+    { header: `${state.tabs.length} tab${state.tabs.length === 1 ? '' : 's'}` },
+    ...state.tabs.map((t) => {
+      const conn = t.connId ? state.conns.get(t.connId) : null;
+      const current = t.id === state.activeTabId;
+      return {
+        label: t.title,
+        sub: current ? '\u2713' : (conn ? conn.database : ''),
+        disabled: current,
+        run: () => selectTab(t.id),
+      };
+    }),
+  ], anchor || el.tabOverflow);
+}
+
+// A vertical wheel over a strip that only scrolls sideways does nothing at
+// all by default, which reads as "these tabs are stuck".
+el.tabstrip.addEventListener('wheel', (e) => {
+  if (e.deltaY === 0 || e.ctrlKey) return;      // Ctrl+wheel is zoom
+  const before = el.tabstrip.scrollLeft;
+  el.tabstrip.scrollLeft += e.deltaY;
+  if (el.tabstrip.scrollLeft !== before) e.preventDefault();
+}, { passive: false });
+
+el.tabstrip.addEventListener('scroll', () => updateTabOverflow());
+window.addEventListener('resize', () => { showActiveTab(); updateTabOverflow(); });
+
+el.tabOverflow.addEventListener('click', () => openTabList(el.tabOverflow));
+el.sidebarToggle.addEventListener('click', () => toggleSidebar());
 
 el.tabstrip.addEventListener('click', (e) => {
   const close = e.target.closest('[data-close]');
@@ -1029,6 +1202,11 @@ async function runScript(all) {
   // A single read-only statement goes through the pager, so sorting and
   // scrolling reach the whole result rather than the first page of it.
   const single = editor.splitStatements(sql).filter((x) => x.sql.trim());
+
+  // Before anything runs, and before the read-only fast path, since a
+  // statement that only reads is never one of these.
+  if (!await confirmUnguarded(tab, single.map((x) => x.sql))) return;
+
   if (single.length === 1 && isReadOnlyStatement(single[0].sql)) {
     tab.pageState = newPageState(single[0].sql.trim().replace(/;+\s*$/, ''));
     tab.filterBaseSql = null;
@@ -1992,6 +2170,71 @@ function renderGridToolbar() {
 }
 
 /**
+ * Roughly how many rows a table holds, from the schema tree rather than a
+ * COUNT: the estimate is already in hand, and "about 8,000" answers the
+ * question "is this the whole table?" just as well as the exact figure would.
+ */
+function roughRows(conn, table) {
+  if (!conn || !conn.tree || !table) return null;
+  const bare = (n) => String(n).replace(/^["`\[]|["`\]]$/g, '');
+  const parts = String(table).split('.').map(bare);
+  const [schema, name] = parts.length > 1 ? parts : [null, parts[0]];
+  for (const sch of conn.tree.schemas || []) {
+    if (schema && sch.name !== schema) continue;
+    for (const r of sch.relations || []) {
+      if (r.name !== name) continue;
+      const n = Number(r.estRows);
+      // Postgres reports -1 for a table it has never analyzed, meaning "no
+      // idea" rather than a count. Saying "about -1 rows" is worse than
+      // saying nothing.
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * `delete from orders` is one clause away from `delete from orders where id =
+ * 1`, and nothing about running it looks different until the row count comes
+ * back. So anything that would take a whole table asks first.
+ */
+async function confirmUnguarded(tab, statements) {
+  const risky = unguardedWrites(statements);
+  if (!risky.length) return true;
+
+  const conn = tab.connId ? state.conns.get(tab.connId) : null;
+  const countOf = (f) => {
+    const n = roughRows(conn, f.table);
+    return n == null ? '' : ` — about ${approx(n)} row${n === 1 ? '' : 's'}`;
+  };
+
+  if (risky.length === 1) {
+    const f = risky[0];
+    const verb = { update: 'Update', delete: 'Delete', truncate: 'Empty' }[f.verb];
+    return confirm.ask({
+      title: `${verb} every row?`,
+      message: f.verb === 'truncate'
+        ? `${describeWrite(f)} empties the table${countOf(f)}.`
+        : `${describeWrite(f)} has no WHERE clause${countOf(f)}.`,
+      detail: f.verb === 'truncate'
+        ? 'Every row goes, and no trigger sees them go.'
+        : `It applies to every row in the table, not some of them. Add a WHERE to ${f.verb} only what you meant to.`,
+      confirmLabel: `${verb} every row`,
+      destructive: true,
+    });
+  }
+
+  return confirm.ask({
+    title: 'Statements with no WHERE',
+    message: `${risky.length} of these change every row in their table.`,
+    detail: risky.map((f) => `${describeWrite(f)}${countOf(f)}`).join('\n'),
+    confirmLabel: 'Run them anyway',
+    destructive: true,
+    code: true,
+  });
+}
+
+/**
  * Staged edits are invisible to the database until Commit, and people quite
  * reasonably worry otherwise, so say it outright while any are pending.
  */
@@ -2771,6 +3014,7 @@ function saveWorkspace() {
       openConnections: [...state.conns.values()].map((c) => c.savedId).filter(Boolean),
       activeSavedId: state.activeConnId && state.conns.get(state.activeConnId)
         ? state.conns.get(state.activeConnId).savedId : null,
+      sidebarHidden: !!state.sidebarHidden,
       sidebarWidth: getComputedStyle(document.documentElement).getPropertyValue('--sidebar-w').trim(),
       editorHeight: getComputedStyle(document.documentElement).getPropertyValue('--editor-h').trim(),
     };
@@ -2783,6 +3027,7 @@ async function restoreWorkspace() {
   try { ws = await api.workspace.get(); } catch { /* first run */ }
   if (ws && PAGE_SIZES.includes(ws.pageSize)) state.pageSize = ws.pageSize;
   if (ws && ws.sidebarWidth) document.documentElement.style.setProperty('--sidebar-w', ws.sidebarWidth);
+  if (ws && ws.sidebarHidden) toggleSidebar(false);
   if (ws && ws.editorHeight) document.documentElement.style.setProperty('--editor-h', ws.editorHeight);
 
   if (ws && ws.tabs && ws.tabs.length) {
@@ -2911,6 +3156,11 @@ function menuCommand(cmd) {
   const tab = activeTab();
   switch (cmd) {
     case 'help:update': api.app.checkUpdates(); break;
+    case 'view:sidebar': toggleSidebar(); break;
+    case 'tab:closeAll': closeAllTabs(); break;
+    case 'tab:closeOthers': closeOtherTabs(); break;
+    case 'connection:database': openDatabaseForActive(); break;
+    case 'schema:ddl': showTableDdl(); break;
     case 'help:shortcuts': shortcuts.openShortcuts(); break;
     case 'help:about': about.openAbout(); break;
     case 'help:changelog': about.openChangelog(); break;

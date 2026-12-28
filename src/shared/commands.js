@@ -23,9 +23,12 @@ const MENU = [
       // moved under it. `chord` is shown and never registered: an Electron
       // accelerator cannot be two keys.
       { id: 'connection:switch', label: 'Switch Connection…', chord: 'Ctrl+K Ctrl+C' },
+      { id: 'connection:database', label: 'Open Database…', chord: 'Ctrl+K Ctrl+D' },
       { sep: true },
       { id: 'tab:new', label: 'New Query Tab', accel: 'CmdOrCtrl+T' },
       { id: 'tab:close', label: 'Close Tab', accel: 'CmdOrCtrl+W' },
+      { id: 'tab:closeOthers', label: 'Close Other Tabs', chord: 'Ctrl+K W' },
+      { id: 'tab:closeAll', label: 'Close All Tabs', chord: 'Ctrl+K Ctrl+W' },
       { sep: true },
       { id: 'file:open', label: 'Open SQL File…', accel: 'CmdOrCtrl+O' },
       { id: 'file:save', label: 'Save SQL As…', accel: 'CmdOrCtrl+S' },
@@ -88,6 +91,7 @@ const MENU = [
       { id: 'server:health', label: 'Health & Memory…', accel: 'CmdOrCtrl+Shift+M' },
       { sep: true },
       { id: 'focus:editor', label: 'Focus Editor', accel: 'CmdOrCtrl+E' },
+      { id: 'schema:ddl', label: 'Show Table DDL', chord: 'Ctrl+K Ctrl+T' },
       { id: 'schema:refresh', label: 'Refresh Schema', accel: 'CmdOrCtrl+R' },
       { sep: true },
       { id: 'tab:next', label: 'Next Tab', accel: 'Ctrl+Tab' },
@@ -98,6 +102,8 @@ const MENU = [
     label: 'View',
     items: [
       // Electron's reload role defaults to Ctrl+R, which is Refresh Schema here.
+      { id: 'view:sidebar', label: 'Toggle Sidebar', accel: 'CmdOrCtrl+B' },
+      { sep: true },
       { role: 'reload', label: 'Reload', accel: 'CmdOrCtrl+Alt+R' },
       { role: 'toggleDevTools', label: 'Toggle Developer Tools' },
       { sep: true },

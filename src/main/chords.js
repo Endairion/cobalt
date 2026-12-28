@@ -30,13 +30,19 @@ const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'CapsLock', 'A
 const PREFIXES = {
   'mod+k': {
     label: 'Ctrl+K',
-    // Both spellings: VS Code tells Ctrl+K S and Ctrl+K Ctrl+S apart, which is
-    // worth doing when you have hundreds of bindings and not when you have two.
+    // The second key is looked up as pressed first, then with Ctrl added. So
+    // Ctrl+K S reaches the same place as Ctrl+K Ctrl+S, which saves a lot of
+    // pedantry — unless the bare letter means something of its own, as W does,
+    // in which case the exact match wins and the two stay different. That is
+    // VS Code's arrangement for these keys, and it is the one people's hands
+    // already know.
     next: {
       'mod+s': 'help:shortcuts',
-      s: 'help:shortcuts',
       'mod+c': 'connection:switch',
-      c: 'connection:switch',
+      'mod+d': 'connection:database',
+      'mod+t': 'schema:ddl',
+      'mod+w': 'tab:closeAll',
+      w: 'tab:closeOthers',
     },
   },
 };
@@ -81,7 +87,9 @@ function handle(input) {
 
   if (pending) {
     const { next } = PREFIXES[pending];
-    const command = next[key] || null;
+    // Exactly as pressed, then with Ctrl added — so a bare letter falls through
+    // to the Ctrl form unless it has a meaning of its own.
+    const command = next[key] || (key.startsWith('mod+') ? null : next[`mod+${key}`]) || null;
     const escaped = key === 'escape';
     clear();
     if (command) return { swallow: true, command };

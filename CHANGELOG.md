@@ -3,6 +3,27 @@
 Generated from `src/shared/changelog.js` by `npm run changelog` — edit that file, not this one.
 The same data is what the app shows under Help → What's New.
 
+## 0.26.6 — The statement that empties a table asks first
+*2026-12-28*
+
+UPDATE, DELETE and TRUNCATE with nothing to limit them now stop and ask.
+
+### Added
+- Running an UPDATE or DELETE with no WHERE, or a TRUNCATE, asks before it runs - naming the table and roughly how many rows it holds. `delete from orders` is one clause away from `delete from orders where id = 1`, and nothing about running it looks different until the row count comes back.
+- The question opens on Cancel, so a stray Enter does nothing, and a script says which of its statements are the problem rather than just that one of them is.
+- A button at the end of the tab strip, when there are more tabs than fit, listing every one of them with the current tab ticked. Picking one goes there and scrolls it into view.
+- Close All Tabs on Ctrl+K Ctrl+W and Close Other Tabs on Ctrl+K W, which are VS Code’s own bindings. One question covers the lot rather than one per tab, and the tabs carrying staged edits are named in it, since "3 tabs" is not enough to decide on.
+- Open Database on Ctrl+K Ctrl+D, which was only on the connection row until now, and Show Table DDL on Ctrl+K Ctrl+T for whichever table you are browsing or querying - the thing you reach for mid-query when you cannot remember whether a column is text or varchar.
+- The sidebar folds away, by Ctrl+B as in VS Code or by the button beside the menu - which stays put when the sidebar does not, so there is a way back without knowing the key. The editor and the grid take the space, the width you chose is remembered, and so is whether it was folded.
+
+### Changed
+- It reads the statement properly instead of looking for the word WHERE. A WHERE inside a subquery is not the statement’s own, a WHERE in a comment is not a WHERE at all, and a column called "delete" is a column. A LIMIT counts as a bound, and EXPLAIN only asks when it is EXPLAIN ANALYZE, which actually runs the thing.
+- The second key of a chord is matched as pressed first and only then with Ctrl added, so Ctrl+K S still reaches the shortcuts list while Ctrl+K W and Ctrl+K Ctrl+W stay the different things they are in VS Code.
+
+### Fixed
+- A table Postgres has never analyzed reports its row count as -1, meaning "no idea". The question says nothing about the count rather than offering to delete about -1 rows.
+- The tab strip had no way to move. It could scroll, but its scrollbar was hidden, a vertical wheel does nothing to a strip that only scrolls sideways, and the whole strip is a window-drag region - so with more tabs than room, the ones off the end were simply unreachable. The wheel moves it now, the tab you are on is kept in sight, and whichever end has more behind it fades so a half-cut tab reads as "there is more this way".
+
 ## 0.26.5 — Ctrl+W closes the tab, and Ctrl+K Ctrl+S lists every key
 *2026-12-24*
 

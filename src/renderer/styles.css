@@ -1520,3 +1520,67 @@ tr.best .bar-fill { background: var(--green); }
   color: var(--text-dim); font-size: 10px;
   padding: 0 5px; text-transform: uppercase; letter-spacing: 0.04em;
 }
+
+/* ------------------------- a crowded tab strip ------------------------- */
+
+/* A hint that the strip keeps going, rather than tabs that just stop. */
+.tabstrip.fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+}
+.tabstrip.fade-left {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent 100%);
+}
+.tabstrip.fade-left.fade-right {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+}
+
+.tab-overflow {
+  -webkit-app-region: no-drag;
+  flex: none;
+  border: 0; border-left: 1px solid var(--border);
+  background: var(--panel); color: var(--text-dim);
+  padding: 0 11px; cursor: pointer; font-size: 15px; line-height: 1;
+}
+.tab-overflow:hover { color: var(--text); background: var(--bg-raised); }
+
+/* ------------------------ the sidebar, folded away ------------------------ */
+
+/* The two columns collapse to nothing; the width you chose is untouched and
+   comes back with it.
+
+   Not `display: none` on the sidebar: that takes it out of the grid entirely,
+   the main pane re-flows into the first column -- which is the zero-width one
+   -- and the whole window goes blank. They stay in place and are given no
+   room instead. */
+body.no-sidebar .app { grid-template-columns: 0 0 1fr; }
+body.no-sidebar .sidebar,
+body.no-sidebar .sidebar-resizer {
+  overflow: hidden;
+  pointer-events: none;      /* nothing to grab where there is no width */
+}
+
+/* With the tree gone the window has no drag region on the left, and on macOS
+   the traffic lights would sit on top of the menu button. */
+body.no-sidebar .titlebar { padding-left: 4px; }
+body.is-mac.no-sidebar .titlebar { padding-left: 78px; }
+
+/* The sidebar toggle, beside the menu button it sits next to. */
+.sidebar-toggle {
+  -webkit-app-region: no-drag;
+  width: 32px; flex: none;
+  display: grid; place-items: center;
+  border: 0; background: none; color: var(--text-faint);
+  cursor: pointer; padding: 0;
+  border-right: 1px solid var(--border);
+}
+.sidebar-toggle svg { width: 14px; height: 14px; }
+.sidebar-toggle .sb-frame { fill: none; stroke: currentColor; stroke-width: 1.2; }
+.sidebar-toggle .sb-fill { fill: currentColor; opacity: 0.85; }
+.sidebar-toggle:hover { color: var(--text); background: rgba(255,255,255,.06); }
+
+/* Folded: the filled edge goes, so the icon shows what you would get back. */
+body.no-sidebar .sidebar-toggle .sb-fill { opacity: 0.18; }
+body.no-sidebar .sidebar-toggle { color: var(--text-dim); }

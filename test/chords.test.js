@@ -57,6 +57,26 @@ check('Ctrl+K Ctrl+C switches connection', () => {
   assert.strictEqual(ctrl('c').command, 'connection:switch');
 });
 
+check('and the rest of the family', () => {
+  const fires = (key, mods, command) => {
+    chords.reset();
+    ctrl('k');
+    assert.strictEqual(down(key, mods).command, command, `${JSON.stringify({ key, ...mods })}`);
+  };
+  fires('d', { control: true }, 'connection:database');
+  fires('t', { control: true }, 'schema:ddl');
+  fires('w', { control: true }, 'tab:closeAll');
+});
+
+// W is the one key where the bare letter means something of its own, so the
+// lenient fallback must not swallow the difference.
+check('Ctrl+K W and Ctrl+K Ctrl+W are different things', () => {
+  chords.reset(); ctrl('k');
+  assert.strictEqual(down('w').command, 'tab:closeOthers', 'bare W closes the others');
+  chords.reset(); ctrl('k');
+  assert.strictEqual(ctrl('w').command, 'tab:closeAll', 'with Ctrl it closes them all');
+});
+
 // Telling Ctrl+K S from Ctrl+K Ctrl+S is worth doing with hundreds of
 // bindings, not with two.
 check('the second key works with or without Ctrl held', () => {
