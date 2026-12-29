@@ -3,7 +3,7 @@
    that it cannot escape the wrapper. Run: node test/where.test.js */
 
 const assert = require('assert');
-const { validateWhere, andWith } = require('../src/shared/whereclause');
+const { validateWhere, andWith, conditionFor, columnRef } = require('../src/shared/whereclause');
 const { buildPagedQuery, Manager } = require('../src/main/db');
 
 const CFG = { host: 'localhost', port: 15432, database: 'cobalt', user: 'cobalt', password: 'cobalt' };
@@ -157,6 +157,89 @@ async function test(name, fn) {
     await m.runPaged(id, 'w1', 'select * from shop.customers', { limit: 50, where: "email like '%2%'" });
     assert.strictEqual(await fp(), before);
   });
+
+  console.log('\nthe cell menu\'s filter verbs');
+
+  await test('a plain column name is left bare, an awkward one is quoted for its engine', () => {
+    assert.strictEqual(columnRef('status'), 'status');
+    assert.strictEqual(columnRef('Order Id'), '"Order Id"');
+    assert.strictEqual(columnRef('Order Id', 'mysql'), '`Order Id`');
+    assert.strictEqual(columnRef('we"ird'), '"we""ird"');
+    assert.strictEqual(columnRef('select'), 'select', 'bare, as the filter bar has always written it');
+  });
+
+  await test('each verb reads the way someone would have typed it', () => {
+    const c = (verb, value, engine) => conditionFor({ verb, column: 'status', value, engine });
+    assert.strictEqual(c('equals', 'paid'), "status = 'paid'");
+    assert.strictEqual(c('differs', 'paid'), "(status <> 'paid' or status is null)");
+    assert.strictEqual(c('null'), 'status is null');
+    assert.strictEqual(c('notNull'), 'status is not null');
+    assert.strictEqual(c('contains', 'ai'), "status::text ilike '%ai%'");
+    assert.strictEqual(c('contains', 'ai', 'mysql'), "cast(status as char) like '%ai%'");
+    assert.throws(() => c('nonsense', 'x'), /Unknown filter verb/);
+  });
+
+  await test('a NULL value turns equals and differs into the questions = cannot ask', () => {
+    assert.strictEqual(conditionFor({ verb: 'equals', column: 'status', value: null }), 'status is null');
+    assert.strictEqual(conditionFor({ verb: 'differs', column: 'status', value: null }), 'status is not null');
+  });
+
+  await test('every verb produces something the filter bar accepts', () => {
+    for (const verb of ['equals', 'differs', 'null', 'notNull', 'contains']) {
+      for (const value of ['plain', "it's", 'a;b', 'x -- y', '/* z */', '$$q$$', '50%', 'a_b', 'back\\slash', '(', null]) {
+        const cond = conditionFor({ verb, column: 'status', value });
+        assert.ok(validateWhere(cond).ok, `${verb} of ${JSON.stringify(value)} -> ${cond}`);
+      }
+    }
+  });
+
+  // And against a real server, because the point of these is what they match.
+  await m.ddl(id, 'drop table if exists shop.tmp_verbs');
+  await m.ddl(id, 'create table shop.tmp_verbs (id int primary key, status text)');
+  await m.ddl(id, `insert into shop.tmp_verbs values
+    (1, 'paid'), (2, 'pending'), (3, null), (4, '50%'), (5, '50 percent'),
+    (6, 'a_b'), (7, 'axb'), (8, 'it''s'), (9, 'C:\\new'), (10, 'PAID IN FULL')`);
+  const ids = async (verb, value) => {
+    const where = conditionFor({ verb, column: 'status', value });
+    const r = await m.runPaged(id, 'w1', 'select * from shop.tmp_verbs order by id', { limit: 50, where });
+    const res = r.results[0];
+    if (res.error) throw new Error(`${where}: ${res.error.message}`);
+    return res.rows.map((x) => Number(x[0]));
+  };
+
+  await test('equals finds the one value', async () => {
+    assert.deepStrictEqual(await ids('equals', 'paid'), [1]);
+    assert.deepStrictEqual(await ids('equals', "it's"), [8], 'with a quote in it');
+    assert.deepStrictEqual(await ids('equals', 'C:\\new'), [9], 'and a backslash');
+  });
+
+  await test('excluding a value keeps the rows that have no value at all', async () => {
+    // The bare `status <> 'paid'` drops row 3, because NULL is not unequal to
+    // anything. Excluding one status must not also exclude "no status".
+    const got = await ids('differs', 'paid');
+    assert.ok(got.includes(3), 'the NULL row is still there');
+    assert.ok(!got.includes(1), 'and the excluded one is not');
+    assert.strictEqual(got.length, 9);
+  });
+
+  await test('is null and is not null split the table between them', async () => {
+    assert.deepStrictEqual(await ids('null'), [3]);
+    assert.strictEqual((await ids('notNull')).length, 9);
+  });
+
+  await test('contains ignores case', async () => {
+    assert.deepStrictEqual(await ids('contains', 'paid'), [1, 10]);
+  });
+
+  await test('contains matches % and _ as the characters they are', async () => {
+    // Unescaped, "50%" would be "starts with 50" and match both rows, and
+    // "a_b" would match "axb" too.
+    assert.deepStrictEqual(await ids('contains', '50%'), [4]);
+    assert.deepStrictEqual(await ids('contains', 'a_b'), [6]);
+    assert.deepStrictEqual(await ids('contains', '\\'), [9], 'and a backslash is a backslash');
+  });
+
+  await m.ddl(id, 'drop table shop.tmp_verbs');
 
   await m.close(id);
   console.log(`\n${passed} passed, ${failed} failed\n`);

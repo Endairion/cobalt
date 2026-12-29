@@ -379,7 +379,9 @@ const driver = {
     const rels = await pool.query(
       `select table_schema as \`schema\`, table_name as name,
               case table_type when 'VIEW' then 'v' else 'r' end as kind,
-              coalesce(table_rows, 0) as est_rows
+              coalesce(table_rows, 0) as est_rows,
+              -- A view reports the word VIEW as its comment, which is not one.
+              case when table_type = 'VIEW' then null else nullif(table_comment, '') end as comment
        from information_schema.tables
        where table_schema = ?
        order by table_name`, [db]);
@@ -389,6 +391,7 @@ const driver = {
               column_type as type, ordinal_position as attnum,
               is_nullable = 'NO' as not_null,
               column_default as default_expr,
+              nullif(column_comment, '') as comment,
               column_key = 'PRI' as is_pk
        from information_schema.columns
        where table_schema = ?

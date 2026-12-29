@@ -29,6 +29,7 @@ const MENU = [
       { id: 'tab:close', label: 'Close Tab', accel: 'CmdOrCtrl+W' },
       { id: 'tab:closeOthers', label: 'Close Other Tabs', chord: 'Ctrl+K W' },
       { id: 'tab:closeAll', label: 'Close All Tabs', chord: 'Ctrl+K Ctrl+W' },
+      { id: 'tab:reopen', label: 'Reopen Closed Tab', accel: 'CmdOrCtrl+Shift+T' },
       { sep: true },
       { id: 'file:open', label: 'Open SQL File…', accel: 'CmdOrCtrl+O' },
       { id: 'file:save', label: 'Save SQL As…', accel: 'CmdOrCtrl+S' },
@@ -77,8 +78,12 @@ const MENU = [
       // Not Ctrl+Backspace: that is delete-word-backwards in any text box,
       // and a grid shortcut is not worth breaking typing for.
       { id: 'grid:deleteRow', label: 'Delete Selected Rows', accel: 'CmdOrCtrl+Shift+Backspace' },
+      // Not Ctrl+D: in the editor that is "select the next occurrence", and
+      // taking it for the grid would take it away from there too.
+      { id: 'grid:duplicateRow', label: 'Duplicate Row', accel: 'CmdOrCtrl+Shift+D' },
       { id: 'grid:commit', label: 'Commit Grid Changes', accel: 'CmdOrCtrl+Shift+S' },
       { id: 'grid:discard', label: 'Discard Grid Changes' },
+      { id: 'grid:copyChanges', label: 'Copy Staged Changes as SQL' },
       { sep: true },
       { id: 'result:export', label: 'Export Result…', accel: 'CmdOrCtrl+Shift+X' },
     ],

@@ -305,7 +305,8 @@ const driver = {
              c.relname as name,
              c.relkind::text as kind,
              c.oid::int as oid,
-             coalesce(c.reltuples, 0)::bigint::text as est_rows
+             coalesce(c.reltuples, 0)::bigint::text as est_rows,
+             obj_description(c.oid, 'pg_class') as comment
       from pg_class c
       join pg_namespace n on n.oid = c.relnamespace
       where c.relkind in ('r','p','v','m','f')
@@ -319,17 +320,21 @@ const driver = {
              format_type(a.atttypid, a.atttypmod) as type,
              a.attnum::int as attnum, a.attnotnull as not_null,
              pg_get_expr(ad.adbin, ad.adrelid) as default_expr,
+             de.description as comment,
              coalesce(bool_or(i.indisprimary), false) as is_pk
       from pg_attribute a
       join pg_class c on c.oid = a.attrelid
       join pg_namespace n on n.oid = c.relnamespace
       left join pg_attrdef ad on ad.adrelid = c.oid and ad.adnum = a.attnum
       left join pg_index i on i.indrelid = c.oid and a.attnum = any(i.indkey) and i.indisprimary
+      -- COMMENT ON COLUMN, which is where a schema says what a field is for.
+      left join pg_description de on de.objoid = c.oid and de.objsubid = a.attnum
+                                 and de.classoid = 'pg_class'::regclass
       where a.attnum > 0 and not a.attisdropped
         and c.relkind in ('r','p','v','m','f')
         and n.nspname not in ('pg_catalog','information_schema')
         and n.nspname not like 'pg_toast%'
-      group by 1,2,3,4,5,6,7
+      group by 1,2,3,4,5,6,7,8
       order by 1, 2, 5`);
 
     const dbs = await pool.query(

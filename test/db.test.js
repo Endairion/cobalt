@@ -327,6 +327,105 @@ async function test(name, fn) {
     assert.match(vdef, /CREATE OR REPLACE VIEW/);
   });
 
+  console.log('\ncomments and counts');
+
+  await test('a column carries its comment from the schema, and one without has none', async () => {
+    const tree = await m.schemaTree(id);
+    const orders = tree.schemas.find((s) => s.name === 'shop').relations.find((r) => r.name === 'orders');
+    assert.strictEqual(orders.comment, 'One row per checkout');
+    assert.strictEqual(orders.columns.find((c) => c.name === 'status').comment,
+      'pending, paid, shipped or refunded');
+    assert.strictEqual(orders.columns.find((c) => c.name === 'id').comment, null,
+      'no comment is null, not an empty string');
+    // The join that fetches comments must not multiply or drop columns.
+    assert.strictEqual(orders.columns.length, 5);
+    assert.ok(orders.columns.find((c) => c.name === 'id').isPk, 'and the key is still the key');
+  });
+
+  await test('a table is counted exactly, by the server', async () => {
+    const r = await m.countTable(id, 'shop', 'orders');
+    assert.strictEqual(r.count, 8000);
+    assert.ok(r.elapsedMs >= 0);
+  });
+
+  await test('a table whose name needs quoting is counted as itself', async () => {
+    await m.ddl(id, 'drop table if exists shop."Order Items"');
+    await m.ddl(id, 'create table shop."Order Items" (id int)');
+    await m.ddl(id, 'insert into shop."Order Items" values (1), (2), (3)');
+    try {
+      assert.strictEqual((await m.countTable(id, 'shop', 'Order Items')).count, 3);
+    } finally {
+      await m.ddl(id, 'drop table shop."Order Items"');
+    }
+  });
+
+  await test('an empty table counts as zero, not as nothing', async () => {
+    await m.ddl(id, 'drop table if exists shop.tmp_empty');
+    await m.ddl(id, 'create table shop.tmp_empty (id int)');
+    try {
+      assert.strictEqual((await m.countTable(id, 'shop', 'tmp_empty')).count, 0);
+    } finally {
+      await m.ddl(id, 'drop table shop.tmp_empty');
+    }
+  });
+
+  await test('counting a table that is not there says so', async () => {
+    await assert.rejects(() => m.countTable(id, 'shop', 'no_such_table'), /does not exist/);
+  });
+
+  console.log('\nstaged changes, copied as SQL');
+
+  // The copied text has to do what Commit does, or it is a description of the
+  // change rather than the change. Two identical tables: one committed through
+  // the app, one given the copied SQL. They must end up the same.
+  await test('running the copied SQL leaves the table exactly as Commit would', async () => {
+    const { changesToSql } = require('../src/shared/changesql');
+    const make = async (name) => {
+      await m.ddl(id, `drop table if exists shop.${name}`);
+      await m.ddl(id, `create table shop.${name} (
+        id int primary key, label text, amount numeric(10,2), flag boolean, note text)`);
+      await m.ddl(id, `insert into shop.${name} values
+        (1, 'one', 1.50, true, null), (2, 'two', 2.50, false, 'keep'), (3, 'three', 3.50, true, 'gone')`);
+    };
+    await make('tmp_commit');
+    await make('tmp_copied');
+
+    const columns = [
+      { name: 'id', kind: 'int' }, { name: 'label', kind: 'text' },
+      { name: 'amount', kind: 'decimal' }, { name: 'flag', kind: 'bool' }, { name: 'note', kind: 'text' },
+    ];
+    const change = (table) => ({
+      source: { schema: 'shop', table },
+      columns,
+      key: [0],
+      updates: [
+        { keyValues: ['1'], set: { 1: "it's \\ one", 2: '10.05', 4: 'now set' } },
+        { keyValues: ['2'], set: { 3: 't', 4: null } },
+      ],
+      inserts: [{ values: { 0: '4', 1: 'four', 2: '0.00', 3: 'f' } }],
+      deletes: [{ keyValues: ['3'] }],
+    });
+
+    try {
+      await m.applyChanges(id, change('tmp_commit'));
+      await m.ddl(id, changesToSql(change('tmp_copied')));
+
+      const dump = async (name) => (await m.run(id, 'cs',
+        `select id::text, label, amount::text, flag::text, note from shop.${name} order by id`)).results[0].rows;
+      const committed = await dump('tmp_commit');
+      const copied = await dump('tmp_copied');
+      assert.deepStrictEqual(copied, committed);
+      // And that the comparison is of something: the change really happened.
+      assert.strictEqual(committed.length, 3);
+      assert.deepStrictEqual(committed[0], ['1', "it's \\ one", '10.05', 'true', 'now set']);
+      assert.deepStrictEqual(committed[1], ['2', 'two', '2.50', 'true', null]);
+      assert.deepStrictEqual(committed[2], ['4', 'four', '0.00', 'false', null]);
+    } finally {
+      await m.ddl(id, 'drop table if exists shop.tmp_commit');
+      await m.ddl(id, 'drop table if exists shop.tmp_copied');
+    }
+  });
+
   await m.close(id);
   console.log(`\n${passed} passed, ${failed} failed\n`);
   process.exit(failed ? 1 : 0);

@@ -798,6 +798,25 @@ class Manager {
     return { tables: tables.length, elapsedMs: Date.now() - started };
   }
 
+  /**
+   * How many rows a table really holds.
+   *
+   * The tree shows the planner's estimate, which costs nothing and is usually
+   * close enough. This is for when close enough is not: it reads the table, so
+   * on a large one it takes as long as reading the table takes.
+   *
+   * Built from the driver's own quoting rather than from text the renderer
+   * assembled, so a table called "Order Items" or `select` counts as itself.
+   */
+  async countTable(id, schema, table) {
+    const conn = this.get(id);
+    const d = conn.driver;
+    const started = Date.now();
+    const r = await conn.pool.query(`select ${d.countExpr} as n from ${d.qualify(schema, table)}`);
+    const row = r.rows[0] || {};
+    return { count: Number(row.n ?? row.N), elapsedMs: Date.now() - started };
+  }
+
   async ddl(id, sql) {
     const conn = this.get(id);
     if (conn.config && conn.config.readOnly) {
@@ -955,6 +974,7 @@ class Manager {
       byTable.get(k).push({
         name: c.name, type: c.type, attnum: Number(c.attnum),
         notNull: !!c.not_null, defaultExpr: c.default_expr, isPk: !!c.is_pk,
+        comment: c.comment || null,
       });
     }
 
@@ -966,6 +986,7 @@ class Manager {
       if (!schemas.has(r.schema)) schemas.set(r.schema, []);
       schemas.get(r.schema).push({
         name: r.name, kind: r.kind, oid: r.oid, estRows: Number(r.est_rows),
+        comment: r.comment || null,
         columns: byTable.get(`${r.schema}.${r.name}`) || [],
       });
     }

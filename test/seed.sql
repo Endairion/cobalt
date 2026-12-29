@@ -91,4 +91,10 @@ create function shop.customer_count() returns bigint as $fn$
   select count(*) from shop.customers;
 $fn$ language sql stable;
 
+-- What a column is for, where the schema says so. The grid shows these on the
+-- column headers and the tree shows them on the rows.
+comment on table shop.orders is 'One row per checkout';
+comment on column shop.orders.status is 'pending, paid, shipped or refunded';
+comment on column shop.customers.balance is 'Store credit, in the account currency';
+
 analyze;

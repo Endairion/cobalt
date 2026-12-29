@@ -9,7 +9,10 @@ import { unguardedWrites, describe as describeWrite } from '../shared/sqlguard.j
 import * as history from './history.js';
 import * as saved from './saved.js';
 import { showMenu } from './menu.js';
-import { validateWhere, andWith } from '../shared/whereclause.js';
+import { validateWhere, andWith, conditionFor } from '../shared/whereclause.js';
+import { ROW_FORMATS, rowsAs, inList } from '../shared/clip.js';
+import { changesToSql } from '../shared/changesql.js';
+import { resolveRelation } from '../shared/sqlname.js';
 import { format as formatSql, formatScript } from '../shared/sqlformat.js';
 import * as appmenu from './appmenu.js';
 import * as inspector from './inspector.js';
@@ -78,6 +81,8 @@ const state = {
   pageSize: 500,
   appInfo: null,            // version + build details from the main process
   expandedConns: new Set(),   // savedIds whose subtree is folded open
+  pins: {},                   // savedId -> ['schema|table', …] kept at the top of that connection
+  closedTabs: [],             // what Ctrl+Shift+T brings back, newest last
 };
 
 let editor = null;
@@ -98,7 +103,7 @@ function toast(message, kind = '') {
     node.style.transition = 'opacity 200ms';
     node.style.opacity = '0';
     setTimeout(() => node.remove(), 220);
-  }, kind === 'err' ? 6000 : 3000);
+  }, kind === 'err' || kind === 'warn' ? 6000 : 3000);
 }
 
 function fmtMs(ms) {
@@ -197,6 +202,7 @@ async function closeTab(id) {
     });
     if (!ok) return;
   }
+  rememberClosed(tab, idx);
   if (tab.connId) api.query.release(tab.connId, tab.id).catch(() => {});
   if (tab.grid) tab.grid.destroy();
   state.tabs.splice(idx, 1);
@@ -247,6 +253,7 @@ async function closeTabs(doomed, { what }) {
   }
 
   for (const tab of doomed) {
+    rememberClosed(tab, state.tabs.indexOf(tab));
     if (tab.connId) api.query.release(tab.connId, tab.id).catch(() => {});
     if (tab.grid) tab.grid.destroy();
   }
@@ -269,6 +276,64 @@ async function closeTabs(doomed, { what }) {
   applyWorkareaMode();
   saveWorkspace();
   toast(`Closed ${doomed.length} tab${doomed.length === 1 ? '' : 's'}.`);
+}
+
+/**
+ * Keep enough of a closing tab to bring it back.
+ *
+ * What comes back is the statement, the name and the connection — not the
+ * result, and not edits that were staged in the grid. Those were either
+ * committed or knowingly thrown away on the way out, and silently restoring a
+ * discarded edit would be worse than losing it.
+ */
+const CLOSED_TABS_KEPT = 20;
+
+function rememberClosed(tab, index) {
+  const live = tab.id === state.activeTabId && editor;
+  const sql = live ? editor.getValue() : tab.editorState.doc.toString();
+  // An empty scratch tab is not something anyone wants back.
+  if (!sql.trim()) return;
+  const conn = tab.connId ? state.conns.get(tab.connId) : null;
+  state.closedTabs.push({
+    title: tab.title,
+    sql,
+    kind: tab.kind,
+    source: tab.source || null,
+    savedId: conn ? conn.savedId : (tab.savedId || null),
+    index,
+  });
+  if (state.closedTabs.length > CLOSED_TABS_KEPT) state.closedTabs.shift();
+}
+
+/** Ctrl+Shift+T: the tab closed most recently, back where it was. */
+function reopenClosedTab() {
+  const rec = state.closedTabs.pop();
+  if (!rec) { toast('No closed tab to reopen.'); return; }
+  const conn = rec.savedId ? liveFor(rec.savedId) : null;
+  // A browse tab is its rows, so it only comes back as one if there is a
+  // connection to fetch them from; otherwise the statement is what there is.
+  const asData = rec.kind === 'data' && !!conn;
+  const tab = newTab({
+    title: rec.title,
+    sql: rec.sql,
+    connId: conn ? conn.id : null,
+    kind: asData ? 'data' : 'query',
+    run: asData,
+  });
+  if (!conn) tab.savedId = rec.savedId;       // reattached when that connection opens
+  if (asData) tab.source = rec.source;
+
+  // Back to where it was in the strip, as near as the strip still allows.
+  const at = state.tabs.indexOf(tab);
+  const want = Math.max(0, Math.min(state.tabs.length - 1, rec.index));
+  if (at !== want) {
+    state.tabs.splice(at, 1);
+    state.tabs.splice(want, 0, tab);
+  }
+  renderTabs();
+  renderSidebar();
+  applyWorkareaMode();
+  saveWorkspace();
 }
 
 const closeAllTabs = () => closeTabs([...state.tabs], { what: 'tabs' });
@@ -568,6 +633,10 @@ async function loadSchema(connId) {
     conn.tree = tree;
     conn.fks = null;          // re-read alongside the schema
     conn.objects = null;      // and so does the object catalogue
+    // An exact count is only exact as of when it was taken. A refresh is the
+    // user saying "show me how things are now", so the old figures go rather
+    // than sit there looking current.
+    conn.exact = new Map();
     if (!conn.expanded.size) {
       // Open something with tables in it. Empty schemas are listed now, and a
       // database whose public schema is empty would otherwise open on a schema
@@ -578,6 +647,12 @@ async function loadSchema(connId) {
     }
     renderSidebar();
     if (connId === state.activeConnId) editor.setSchema(tree);
+    // A result drawn before the schema arrived has no comments on its headers
+    // yet. Only the tab on screen is done here: a grid that is hidden has no
+    // height to draw its rows into, and re-rendering it would leave it showing
+    // a dozen rows until someone scrolled. The others catch up when shown.
+    const shown = activeTab();
+    if (shown && shown.connId === connId) markColumnNotes(shown);
     setStatus('');
   } catch (err) {
     toast(`Schema load failed: ${err.message}`, 'err');
@@ -639,6 +714,15 @@ function renderSidebar() {
       continue;
     }
 
+    // Pinned tables first. A database with a couple of hundred tables is mostly
+    // tables you never open, and the handful you do should not need finding.
+    const pinned = pinnedRelations(live, saved.id)
+      .filter((p) => !needle || p.rel.name.toLowerCase().includes(needle));
+    if (pinned.length) {
+      out.push(`<div class="tree-row pin-head"><span class="name">Pinned</span><span class="meta">${pinned.length}</span></div>`);
+      for (const { schema, rel } of pinned) out.push(relationRow(live, schema, rel, { pinned: true }));
+    }
+
     for (const sch of live.tree.schemas) {
       const relations = needle
         ? sch.relations.filter((r) =>
@@ -662,16 +746,10 @@ function renderSidebar() {
         shownTotal++;
         const ckey = `rel:${sch.name}.${r.name}`;
         const copen = live.expanded.has(ckey);
-        const isOpen = tabForTable(live.id, sch.name, r.name);
-        out.push(`<div class="tree-row rel${isOpen ? ' browsing' : ''}" data-conn-scope="${esc(live.id)}" data-rel="${esc(sch.name)}|${esc(r.name)}" title="${esc(sch.name)}.${esc(r.name)} — click to browse, arrow for columns">
-          <span class="twisty" data-toggle="${esc(ckey)}" data-conn-scope="${esc(live.id)}">${copen ? '&#9662;' : '&#9656;'}</span>
-          <span class="kind ${r.kind}">${kindLabel(r.kind)}</span>
-          <span class="name">${esc(r.name)}</span>
-          <span class="meta">${r.estRows > 0 ? approx(r.estRows) : ''}</span>
-        </div>`);
+        out.push(relationRow(live, sch.name, r));
         if (copen) {
           for (const c of r.columns) {
-            out.push(`<div class="tree-row column" data-conn-scope="${esc(live.id)}" data-column="${esc(sch.name)}|${esc(r.name)}|${esc(c.name)}" title="${esc(c.name)} ${esc(c.type)} — right-click to change it">
+            out.push(`<div class="tree-row column" data-conn-scope="${esc(live.id)}" data-column="${esc(sch.name)}|${esc(r.name)}|${esc(c.name)}" title="${esc(c.name)} ${esc(c.type)}${c.comment ? `\n${esc(c.comment)}` : ''} — right-click to change it">
               <span class="name">${c.isPk ? '<span class="pk">PK </span>' : ''}${esc(c.name)}</span>
               <span class="ctype">${esc(c.type)}</span>
             </div>`);
@@ -690,6 +768,94 @@ function renderSidebar() {
 }
 
 const kindLabel = (k) => ({ r: 'T', p: 'P', v: 'V', m: 'MV', f: 'F' }[k] || '?');
+
+const relKeyOf = (schema, name) => `${schema}|${name}`;
+
+/** The pinned tables of a connection that still exist, in the order they were pinned. */
+function pinnedRelations(live, savedId) {
+  const out = [];
+  for (const key of state.pins[savedId] || []) {
+    const [schema, name] = key.split('|');
+    const rel = findRelation(live, schema, name);
+    // A pin for a table that is not here is kept, not shown: the connection
+    // may simply be pointed at a different database for the moment.
+    if (rel) out.push({ schema, rel });
+  }
+  return out;
+}
+
+const isPinned = (savedId, schema, name) =>
+  (state.pins[savedId] || []).includes(relKeyOf(schema, name));
+
+function togglePin(savedId, schema, name) {
+  const key = relKeyOf(schema, name);
+  const list = state.pins[savedId] || [];
+  state.pins[savedId] = list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
+  if (!state.pins[savedId].length) delete state.pins[savedId];
+  renderSidebar();
+  saveWorkspace();
+}
+
+/**
+ * What goes beside a table: the exact count if one has been asked for, the
+ * planner's estimate otherwise.
+ *
+ * The two are written differently on purpose. An estimate is rounded ("8.0k")
+ * and an exact count is every digit ("8,000"), so a figure can be told from a
+ * guess at a glance — and an exact zero is shown, where an estimate of zero is
+ * left blank because it cannot be told from "never measured".
+ */
+function rowCountMeta(live, schema, r) {
+  const exact = live.exact && live.exact.get(relKeyOf(schema, r.name));
+  if (exact) {
+    return `<span class="meta exact" title="${esc(`${fmtNum(exact.count)} rows, counted at ${exact.at} — right-click to count again`)}">${fmtNum(exact.count)}</span>`;
+  }
+  return `<span class="meta">${r.estRows > 0 ? approx(r.estRows) : ''}</span>`;
+}
+
+/** One table's row in the tree — used for the pinned copy as well as the real one. */
+function relationRow(live, schema, r, { pinned = false } = {}) {
+  const ckey = `rel:${schema}.${r.name}`;
+  const copen = live.expanded.has(ckey);
+  const isOpen = tabForTable(live.id, schema, r.name);
+  const many = live.tree.schemas.filter((x) => x.relations.length).length > 1;
+  const title = `${schema}.${r.name}${r.comment ? ` — ${r.comment}` : ''}`
+    + (pinned ? ' — pinned; click to browse' : ' — click to browse, arrow for columns');
+  return `<div class="tree-row rel${isOpen ? ' browsing' : ''}${pinned ? ' pinned' : ''}" data-conn-scope="${esc(live.id)}" data-rel="${esc(schema)}|${esc(r.name)}" title="${esc(title)}">
+    ${pinned
+    ? '<span class="twisty pin-mark" aria-hidden="true">&#9679;</span>'
+    : `<span class="twisty" data-toggle="${esc(ckey)}" data-conn-scope="${esc(live.id)}">${copen ? '&#9662;' : '&#9656;'}</span>`}
+    <span class="kind ${r.kind}">${kindLabel(r.kind)}</span>
+    <span class="name">${esc(r.name)}${pinned && many ? `<span class="pin-schema">${esc(schema)}</span>` : ''}</span>
+    ${rowCountMeta(live, schema, r)}
+  </div>`;
+}
+
+/**
+ * Count a table for real, and put the figure where the estimate was.
+ *
+ * It reads the table, so it is asked for rather than done — on a big one it
+ * takes as long as that takes, and the status bar says it is happening.
+ */
+async function countTableRows(connId, schema, name) {
+  const conn = state.conns.get(connId);
+  if (!conn) return;
+  setStatus(`Counting ${schema}.${name}…`);
+  try {
+    const r = await api.connections.countTable(connId, schema, name);
+    if (!conn.exact) conn.exact = new Map();
+    conn.exact.set(relKeyOf(schema, name), {
+      count: r.count,
+      at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    });
+    renderSidebar();
+    toast(`${schema}.${name} holds ${fmtNum(r.count)} row${r.count === 1 ? '' : 's'} · counted in ${fmtMs(r.elapsedMs)}`, 'ok');
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    setStatus('');
+  }
+}
 
 /**
  * Every database on this server, so you can move between them without editing
@@ -1109,6 +1275,15 @@ el.tree.addEventListener('contextmenu', async (e) => {
         },
       },
       { label: 'Copy name', run: () => { api.ui.copy(`${schema}.${name}`); toast('Copied.'); } },
+      {
+        label: 'Count rows',
+        sub: 'exact',
+        run: () => countTableRows(conn.id, schema, name),
+      },
+      {
+        label: isPinned(conn.savedId, schema, name) ? 'Unpin' : 'Pin to top',
+        run: () => togglePin(conn.savedId, schema, name),
+      },
       { sep: true },
       {
         label: 'Import CSV…',
@@ -1472,6 +1647,23 @@ async function markForeignKeys(tab) {
   tab.grid.setForeignKeys(fks.outgoing[relKey(res.source)] || []);
 }
 
+/**
+ * Tell the grid which of its columns have a comment in the schema.
+ *
+ * Only for a result that comes from one table, since that is the only time a
+ * column in the grid is known to be a particular column in the database.
+ */
+function markColumnNotes(tab) {
+  if (!tab || !tab.grid) return;
+  const res = tab.results[tab.activeResult];
+  const conn = tab.connId ? state.conns.get(tab.connId) : null;
+  const source = (res && res.source) || null;
+  const rel = source ? findRelation(conn, source.schema, source.table) : null;
+  const notes = new Map();
+  if (rel) for (const c of rel.columns) if (c.comment) notes.set(c.name, c.comment);
+  tab.grid.setColumnNotes(notes);
+}
+
 const literal = (v) => (v === null || v === undefined
   ? 'NULL'
   : `'${String(v).replace(/'/g, "''")}'`);
@@ -1551,25 +1743,181 @@ async function openCellMenu(tab, rowIdx, colIdx, at) {
     }
   }
 
+  const conn = tab.connId ? state.conns.get(tab.connId) : null;
+  const engine = (conn && conn.engine) || 'postgres';
+  const colName = column ? column.name : '';
+  // A filter is a condition on the wrapped query, so it needs a result that
+  // was paged, and a column name that means one column.
+  const canFilter = !!tab.pageState && !!column && !grid.ambiguous(colName);
+  const filterBy = (verb, v) => addCondition(conditionFor({ verb, column: colName, value: v, engine }));
+  const isNull = value === null || value === undefined;
+
   if (items.length) items.push({ sep: true });
   items.push({
     label: 'Filter by this value',
-    sub: column ? column.name : '',
-    disabled: value === null || value === undefined,
-    run: () => addCondition(`${qid(column.name)} = '${String(value).replace(/'/g, "''")}'`),
+    sub: colName,
+    disabled: !canFilter || isNull,
+    run: () => filterBy('equals', value),
   });
+  items.push({
+    label: 'Filter',
+    disabled: !canFilter,
+    items: [
+      { header: colName },
+      { label: 'Exclude this value', disabled: isNull, run: () => filterBy('differs', value) },
+      { label: 'Is null', run: () => filterBy('null') },
+      { label: 'Is not null', run: () => filterBy('notNull') },
+      { sep: true },
+      {
+        label: 'Contains…',
+        run: async () => {
+          const answer = await confirm.form({
+            title: `Filter ${colName}`,
+            fields: [{
+              key: 'text', label: 'Contains', value: isNull ? '' : String(value),
+              hint: 'Any case, anywhere in the value. % and _ are matched as written.',
+            }],
+            confirmLabel: 'Filter',
+          });
+          if (answer && String(answer.text) !== '') filterBy('contains', answer.text);
+        },
+      },
+    ],
+  });
+
+  items.push({ sep: true });
+  items.push({ label: 'Copy value', run: () => { api.ui.copy(value === null ? '' : String(value)); toast('Copied.'); } });
+  items.push({
+    label: 'Copy column name',
+    run: () => { api.ui.copy(colName); toast('Copied.'); },
+  });
+
+  // Row-wise actions apply to the block when there is one, and to the row the
+  // menu was opened on when there is not.
+  const rows = grid.selectedRows();
+  const many = rows.length > 1;
+  items.push({
+    label: many ? `Copy ${fmtNum(rows.length)} rows as` : 'Copy row as',
+    items: ROW_FORMATS.map((f) => ({ label: f.label, run: () => copyRowsAs(tab, f.id) })),
+  });
+  items.push({
+    label: 'Copy column as IN list',
+    sub: many ? `${fmtNum(rows.length)} rows` : 'every loaded row',
+    run: () => copyColumnAsInList(tab, colIdx),
+  });
+
+  items.push({ sep: true });
+  items.push({
+    label: many ? `Duplicate ${fmtNum(rows.length)} rows` : 'Duplicate row',
+    sub: 'Ctrl+Shift+D',
+    disabled: !grid.editable,
+    run: () => duplicateRows(),
+  });
+  const frozenHere = grid.visibleCols.indexOf(colIdx) + 1;
+  items.push(grid.frozen && frozenHere === grid.frozen
+    ? { label: 'Unfreeze columns', run: () => grid.setFrozen(0) }
+    : {
+      label: frozenHere === 1 ? 'Freeze this column' : `Freeze the first ${frozenHere} columns`,
+      disabled: frozenHere >= grid.visibleCols.length,
+      run: () => grid.freezeThrough(colIdx),
+    });
+  if (grid.frozen && frozenHere !== grid.frozen) {
+    items.push({ label: 'Unfreeze columns', run: () => grid.setFrozen(0) });
+  }
   items.push({
     label: 'Hide this column',
     disabled: grid.columns.length < 2,
     run: () => { grid.setHidden([...grid.hiddenCols, colIdx]); renderGridToolbar(); },
   });
-  items.push({ label: 'Copy value', run: () => { api.ui.copy(value === null ? '' : String(value)); toast('Copied.'); } });
-  items.push({
-    label: 'Copy column name',
-    run: () => { api.ui.copy(column ? column.name : ''); toast('Copied.'); },
-  });
 
   showMenu(items, at);
+}
+
+/* ------------------------- copying out of the grid ------------------------- */
+
+/** The selected rows — or the cursor's — as [columns, rows], visible columns only. */
+function selectedRowData(grid) {
+  const vis = grid.visibleCols;
+  const columns = vis.map((i) => grid.columns[i]);
+  const rows = grid.selectedRows().map((d) => vis.map((c) => grid.valueAt(d, c)));
+  return { columns, rows };
+}
+
+/**
+ * Put rows on the clipboard as INSERTs, JSON, Markdown or TSV.
+ *
+ * The same text Export writes to a file, without the file: moving a row to
+ * another environment or pasting a result into a ticket should not involve a
+ * save dialog.
+ */
+function copyRowsAs(tab, format) {
+  const grid = tab && tab.grid;
+  if (!grid || !grid.totalRows()) { toast('No rows to copy.'); return; }
+  const { columns, rows } = selectedRowData(grid);
+  const res = tab.results[tab.activeResult];
+  const conn = tab.connId ? state.conns.get(tab.connId) : null;
+  const text = rowsAs(format, columns, rows, {
+    engine: (conn && conn.engine) || 'postgres',
+    source: (res && res.source) || tab.source || null,
+  });
+  api.ui.copy(text);
+  const what = (ROW_FORMATS.find((f) => f.id === format) || {}).label || format;
+  const noTable = format === 'sql' && !((res && res.source) || tab.source);
+  toast(`Copied ${fmtNum(rows.length)} row${rows.length === 1 ? '' : 's'} as ${what}`
+    + (noTable ? ' — the result is not from one table, so the INSERT names a placeholder.' : '.'));
+}
+
+/**
+ * One column as `(1, 2, 3)`, ready to follow `where id in`.
+ *
+ * Over the block when there is one, otherwise over every row loaded — and
+ * "loaded" is said out loud when the result has more pages, because a list
+ * that silently stops at row 500 is a wrong answer that looks like a right one.
+ */
+function copyColumnAsInList(tab, colIdx) {
+  const grid = tab && tab.grid;
+  if (!grid || !grid.totalRows()) { toast('No rows to copy.'); return; }
+  const block = grid.range();
+  const col = colIdx === undefined ? grid.cursor.col : colIdx;
+  const rows = block && block.r2 > block.r1
+    ? grid.selectedRows()
+    : Array.from({ length: grid.totalRows() }, (_, d) => d);
+  const list = inList(grid.columnValues(col, rows), grid.columns[col]);
+  if (!list.count) { toast('Nothing but NULLs in that column.'); return; }
+  api.ui.copy(list.text);
+  const partial = !(block && block.r2 > block.r1) && tab.pageState && tab.pageState.hasMore;
+  const bits = [`Copied ${fmtNum(list.count)} value${list.count === 1 ? '' : 's'}`];
+  if (list.duplicates) bits.push(`${fmtNum(list.duplicates)} duplicate${list.duplicates === 1 ? '' : 's'} dropped`);
+  if (list.nulls) bits.push(`${fmtNum(list.nulls)} NULL${list.nulls === 1 ? '' : 's'} left out`);
+  if (partial) bits.push(`from the ${fmtNum(rows.length)} rows loaded so far, not the whole result`);
+  toast(`${bits.join(' · ')}.`, partial ? 'warn' : '');
+}
+
+/** The staged changes as the SQL that Commit would run, on the clipboard. */
+function copyChangesAsSql() {
+  const tab = activeTab();
+  const grid = tab && tab.grid;
+  const change = grid ? grid.buildChanges() : null;
+  if (!change) { toast('Nothing staged to copy.'); return; }
+  const conn = tab.connId ? state.conns.get(tab.connId) : null;
+  const text = changesToSql(change, { engine: (conn && conn.engine) || 'postgres' });
+  api.ui.copy(text);
+  toast(`Copied ${grid.changeSummary()} as SQL. Nothing has been written.`);
+}
+
+/** Stage copies of the selected rows, keys left for the database to fill. */
+function duplicateRows() {
+  const tab = activeTab();
+  const grid = tab && tab.grid;
+  if (!grid || !grid.totalRows()) { toast('No row to duplicate.'); return; }
+  if (!grid.editable) {
+    const res = tab.results[tab.activeResult];
+    toast(grid.readOnly ? 'This connection is read-only.'
+      : (res && res.notEditableReason) || 'This result is read-only.');
+    return;
+  }
+  const n = grid.duplicateRows();
+  if (n) toast(`${n === 1 ? 'Copy' : `${fmtNum(n)} copies`} staged below — the key is left for the database to fill.`);
 }
 
 /* ---------------------------- inspector ---------------------------- */
@@ -2167,7 +2515,15 @@ function renderResults() {
   if (tab.grid.result !== res) {
     tab.grid.load(res, { keepFilters: !!tab.reloadingFilter });
     markForeignKeys(tab);
+  } else {
+    // Anything that re-rendered this grid while it was hidden did so with no
+    // height to work with, and drew only the first few rows. Now that it has
+    // its space back, draw what actually fits.
+    tab.grid.renderRows();
   }
+  // Every time the grid comes on screen, not only when its result is new: the
+  // schema may have arrived, or changed, while this tab was in the background.
+  markColumnNotes(tab);
   renderGridToolbar();
   renderInspector();
 }
@@ -2314,6 +2670,7 @@ function renderPendingBar() {
     <span><b>${esc(g.changeSummary())}</b> staged — nothing has been written to the database yet.</span>
     <span class="pb-hint">Ctrl+Z undoes the last one</span>
     <span class="spacer"></span>
+    <button class="btn small ghost" data-act="copysql" title="Copy these changes as the SQL that Commit would run">Copy as SQL</button>
     <button class="btn small ghost" data-act="discard">Discard all</button>
     <button class="btn small primary" data-act="commit">Commit</button>`;
 }
@@ -2346,6 +2703,7 @@ function handleGridAction(actEl) {
     case 'del': tab.grid.toggleDelete(); break;
     case 'commit': commitGrid(); break;
     case 'discard': tab.grid.discard(); tab.saveDeclined = false; renderGridToolbar(); break;
+    case 'copysql': copyChangesAsSql(); break;
     case 'csv': exportResult(); break;
     case 'inspect': toggleInspector(); break;
     case 'count': countRows(tab); break;
@@ -3022,6 +3380,13 @@ function openCommandPalette() {
     { label: 'Explain analyze', run: () => runExplain(true) },
     { label: 'Export result…', sub: 'CSV, JSON, SQL, Markdown', run: exportResult },
     { label: 'Commit grid changes', run: commitGrid },
+    { label: 'Copy staged changes as SQL', run: copyChangesAsSql },
+    { label: 'Duplicate row', sub: 'Ctrl+Shift+D', run: duplicateRows },
+    { label: 'Copy rows as INSERT statements', run: () => copyRowsAs(activeTab(), 'sql') },
+    { label: 'Copy rows as JSON', run: () => copyRowsAs(activeTab(), 'json') },
+    { label: 'Copy rows as Markdown table', run: () => copyRowsAs(activeTab(), 'markdown') },
+    { label: 'Copy column as IN list', run: () => copyColumnAsInList(activeTab()) },
+    { label: 'Reopen closed tab', sub: 'Ctrl+Shift+T', run: reopenClosedTab },
     { label: 'Query history…', sub: 'Ctrl+H', run: () => history.openHistory() },
     { label: 'Saved queries…', sub: 'Ctrl+Shift+Q', run: () => saved.openLibrary() },
     { label: 'Save query…', sub: 'Ctrl+K Ctrl+Q', run: () => saved.saveCurrent() },
@@ -3083,6 +3448,7 @@ function saveWorkspace() {
       activeSavedId: state.activeConnId && state.conns.get(state.activeConnId)
         ? state.conns.get(state.activeConnId).savedId : null,
       sidebarHidden: !!state.sidebarHidden,
+      pins: state.pins,
       sidebarWidth: getComputedStyle(document.documentElement).getPropertyValue('--sidebar-w').trim(),
       editorHeight: getComputedStyle(document.documentElement).getPropertyValue('--editor-h').trim(),
     };
@@ -3096,6 +3462,11 @@ async function restoreWorkspace() {
   if (ws && PAGE_SIZES.includes(ws.pageSize)) state.pageSize = ws.pageSize;
   if (ws && ws.sidebarWidth) document.documentElement.style.setProperty('--sidebar-w', ws.sidebarWidth);
   if (ws && ws.sidebarHidden) toggleSidebar(false);
+  if (ws && ws.pins && typeof ws.pins === 'object') {
+    for (const [savedId, list] of Object.entries(ws.pins)) {
+      if (Array.isArray(list) && list.length) state.pins[savedId] = list.filter((k) => typeof k === 'string');
+    }
+  }
   if (ws && ws.editorHeight) document.documentElement.style.setProperty('--editor-h', ws.editorHeight);
 
   if (ws && ws.tabs && ws.tabs.length) {
@@ -3226,6 +3597,7 @@ function menuCommand(cmd) {
     case 'help:update': api.app.checkUpdates(); break;
     case 'view:sidebar': toggleSidebar(); break;
     case 'tab:closeAll': closeAllTabs(); break;
+    case 'tab:reopen': reopenClosedTab(); break;
     case 'tab:closeOthers': closeOtherTabs(); break;
     case 'connection:database': openDatabaseForActive(); break;
     case 'schema:ddl': showTableDdl(); break;
@@ -3253,6 +3625,8 @@ function menuCommand(cmd) {
     case 'grid:discard': if (tab && tab.grid) { tab.grid.discard(); renderGridToolbar(); } break;
     case 'grid:addRow': if (tab && tab.grid) tab.grid.addRow(); break;
     case 'grid:deleteRow': if (tab && tab.grid) tab.grid.toggleDelete(); break;
+    case 'grid:duplicateRow': duplicateRows(); break;
+    case 'grid:copyChanges': copyChangesAsSql(); break;
     case 'grid:filter': showFilterBar(); renderGridToolbar(); break;
     case 'grid:clearFilters': el.fbInput.value = ''; applyWhere(''); break;
     case 'grid:columns':
@@ -3329,6 +3703,19 @@ async function boot() {
     onChange: () => { updateToolbar(); saveWorkspace(); },
     onRun: () => runScript(false),
     onRunAll: () => runScript(true),
+    // Ctrl+click on a table name opens the table. The lookup is against the
+    // schema of the connection this tab runs on, so the same name in two
+    // databases goes to the one the query would actually hit.
+    resolveName: (hit) => {
+      const tab = activeTab();
+      const conn = tab && tab.connId ? state.conns.get(tab.connId) : null;
+      if (!conn || !conn.tree) return null;
+      const rel = resolveRelation(conn.tree, hit.parts);
+      return rel ? { ...rel, connId: conn.id } : null;
+    },
+    onOpenName: (rel) => {
+      browseTable(rel.schema, rel.name, rel.connId).catch((err) => toast(err.message, 'err'));
+    },
     onCursor: (c) => {
       const tab = activeTab();
       const conn = tab && tab.connId ? state.conns.get(tab.connId) : null;

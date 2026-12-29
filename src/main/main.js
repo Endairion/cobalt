@@ -170,16 +170,48 @@ async function runSmoke(w) {
         w.show();
         w.focus();
         await wait(600);
-        for (const sel of clickArg.slice('--smoke-click='.length).split('|')) {
-          const at = await w.webContents.executeJavaScript(`(() => {
-            const el = document.querySelector(${JSON.stringify(sel)});
-            if (!el) return null;
-            const r = el.getBoundingClientRect();
-            return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-          })()`);
+        const centre = (sel) => w.webContents.executeJavaScript(`(() => {
+          const el = document.querySelector(${JSON.stringify(sel)});
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+        })()`);
+        // Each step is a selector to click, optionally led by what the hand is
+        // doing at the time:
+        //   shift:<sel>  control:<sel>     a click with that key held
+        //   drag:<from>=><to>              press on one, move to the other, let go
+        for (const step of clickArg.slice('--smoke-click='.length).split('|')) {
+          const drag = /^drag:(.+)=>(.+)$/.exec(step);
+          if (drag) {
+            const from = await centre(drag[1]);
+            const to = await centre(drag[2]);
+            if (!from || !to) { console.log(`[smoke] drag: nothing matches ${step}`); continue; }
+            w.webContents.sendInputEvent({ type: 'mouseDown', x: from.x, y: from.y, button: 'left', clickCount: 1 });
+            await wait(80);
+            // In steps, as a hand moves: one jump from A to B is not a drag
+            // anything would recognise, and a real one passes over the cells
+            // in between.
+            for (let i = 1; i <= 6; i++) {
+              w.webContents.sendInputEvent({
+                type: 'mouseMove',
+                x: Math.round(from.x + ((to.x - from.x) * i) / 6),
+                y: Math.round(from.y + ((to.y - from.y) * i) / 6),
+                button: 'left',
+                modifiers: ['leftButtonDown'],
+              });
+              await wait(40);
+            }
+            w.webContents.sendInputEvent({ type: 'mouseUp', x: to.x, y: to.y, button: 'left', clickCount: 1 });
+            await wait(450);
+            continue;
+          }
+          const held = /^(shift|control):(.+)$/.exec(step);
+          const sel = held ? held[2] : step;
+          const modifiers = held ? [held[1]] : [];
+          const at = await centre(sel);
           if (!at) { console.log(`[smoke] click: nothing matches ${sel}`); continue; }
-          w.webContents.sendInputEvent({ type: 'mouseDown', x: at.x, y: at.y, button: 'left', clickCount: 1 });
-          w.webContents.sendInputEvent({ type: 'mouseUp', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+          w.webContents.sendInputEvent({ type: 'mouseDown', x: at.x, y: at.y, button: 'left', clickCount: 1, modifiers });
+          w.webContents.sendInputEvent({ type: 'mouseUp', x: at.x, y: at.y, button: 'left', clickCount: 1, modifiers });
           await wait(450);
         }
         w.setAlwaysOnTop(false);
@@ -377,6 +409,7 @@ handle('conn:fks', (id) => manager.foreignKeys(id));
 handle('conn:ddl', (id, schema, table) => manager.tableDdl(id, schema, table));
 handle('conn:runDdl', (id, sql) => manager.ddl(id, sql));
 handle('conn:analyze', (id) => manager.analyzeAll(id));
+handle('conn:countTable', (id, schema, table) => manager.countTable(id, schema, table));
 handle('conn:import', (id, spec) => manager.importRows(id, spec));
 handle('conn:processList', (id) => manager.processList(id));
 handle('conn:serverStats', (id) => manager.serverStats(id));
@@ -477,7 +510,14 @@ handle('saved:stats', () => library.stats());
 handle('ws:get', () => store.getWorkspace());
 handle('ws:set', (ws) => { store.setWorkspace(ws); return true; });
 
-handle('clipboard:write', (text) => { clipboard.writeText(String(text)); return true; });
+handle('clipboard:write', (text) => {
+  clipboard.writeText(String(text));
+  // Under test, say what was copied. A test cannot see the clipboard from
+  // inside the page, and reading the system one back afterwards would be
+  // checking whatever happened to be copied last on this machine.
+  if (smokeTarget()) console.log(`[smoke] copied ${JSON.stringify(String(text))}`);
+  return true;
+});
 
 handle('file:open', async () => {
   const r = await dialog.showOpenDialog(win, {

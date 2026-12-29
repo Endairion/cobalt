@@ -80,4 +80,63 @@ function andWith(expr, condition) {
   return `${a} and ${b}`;
 }
 
-module.exports = { validateWhere, andWith };
+/**
+ * A string literal. MySQL reads a backslash inside one as the start of an
+ * escape, so `C:\new` would arrive with a newline in it; there the backslash
+ * is doubled. Postgres takes it as written.
+ */
+const text = (v, mysql = false) => {
+  const s = mysql ? String(v).replace(/\\/g, '\\\\') : String(v);
+  return `'${s.replace(/'/g, "''")}'`;
+};
+
+/**
+ * Quote a column for a filter, the way the rest of the filter bar does: bare
+ * when the name is plainly an identifier, quoted when it is not. Bare names
+ * keep a filter someone reads back looking like one they might have typed.
+ */
+function columnRef(name, engine = 'postgres') {
+  const s = String(name);
+  if (/^[a-z_][a-z0-9_]*$/.test(s)) return s;
+  return String(engine).toLowerCase() === 'mysql'
+    ? `\`${s.replace(/`/g, '``')}\``
+    : `"${s.replace(/"/g, '""')}"`;
+}
+
+/**
+ * One condition for the cell menu's filter verbs.
+ *
+ *   equals / differs   this value, or everything but
+ *   null / notNull     the two questions `=` cannot ask
+ *   contains           a fragment of the text, any case
+ *
+ * "Everything but this value" keeps the NULLs. `x <> 'a'` on its own drops
+ * every row where x is NULL, because NULL is not unequal to anything — so
+ * excluding one status from a list would silently also exclude every row with
+ * no status, which is never what excluding one value meant.
+ */
+function conditionFor({ verb, column, value, engine = 'postgres' }) {
+  const col = columnRef(column, engine);
+  const mysql = String(engine).toLowerCase() === 'mysql';
+  const isNull = value === null || value === undefined;
+
+  switch (verb) {
+    case 'null': return `${col} is null`;
+    case 'notNull': return `${col} is not null`;
+    case 'equals': return isNull ? `${col} is null` : `${col} = ${text(value, mysql)}`;
+    case 'differs':
+      return isNull ? `${col} is not null` : `(${col} <> ${text(value, mysql)} or ${col} is null)`;
+    case 'contains': {
+      // The fragment is matched as written, so the characters LIKE treats as
+      // wildcards are escaped: looking for "50%" should find "50%", not
+      // everything starting with 50.
+      const needle = String(value == null ? '' : value).replace(/[\\%_]/g, (c) => `\\${c}`);
+      return mysql
+        ? `cast(${col} as char) like ${text(`%${needle}%`, true)}`
+        : `${col}::text ilike ${text(`%${needle}%`)}`;
+    }
+    default: throw new Error(`Unknown filter verb "${verb}".`);
+  }
+}
+
+module.exports = { validateWhere, andWith, conditionFor, columnRef };

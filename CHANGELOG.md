@@ -3,6 +3,33 @@
 Generated from `src/shared/changelog.js` by `npm run changelog` — edit that file, not this one.
 The same data is what the app shows under Help → What's New.
 
+## 0.26.9 — A dozen small things you do every day
+*2026-12-30*
+
+Select a block of cells, copy rows as SQL, pin tables, freeze columns, and nine more.
+
+### Added
+- Cells select in blocks. Shift+click or drag across them, click a row number for the whole row, Shift with the arrows from the keyboard, Ctrl+A for everything. Ctrl+C copies the block tab-separated, which is what a spreadsheet wants to be handed.
+- The status bar says what a selection adds up to: how many cells, and for the numbers among them the sum, average, smallest and largest. Decimals are added as decimals rather than as floating point, so 0.10 and 0.20 come to 0.30 and not 0.30000000000000004 - which matters to anyone checking a total.
+- Copy rows as INSERT statements, JSON, a Markdown table or tab-separated text, from the cell menu. Export already wrote all of these, but only to a file through a save dialog; moving a row to another environment or pasting a result into a ticket should not involve one.
+- Copy a column as an IN list - (1, 2, 3), ready to follow "where id in". Over the selected rows, or every loaded row when nothing is selected. Duplicates and NULLs are dropped and counted, and when the result has more pages than are loaded it says the list stops where the loaded rows do, because a list that silently ends at row 500 is a wrong answer that looks like a right one.
+- Copy as SQL on the bar that says nothing has been written yet: the staged changes as the statements Commit would run, in the order it would run them. For a migration, a change request, or asking someone whether this looks right before it happens.
+- More ways to filter from a cell: exclude this value, is null, is not null, contains. Excluding a value keeps the rows that have no value at all - a bare "<>" drops every NULL along with the value, which is never what excluding one status meant. Contains matches % and _ as the characters they are.
+- Pin tables to the top of the sidebar, from the table menu. A database with a couple of hundred tables is mostly tables you never open; the handful you do should not need finding each time. Pins are kept per connection and survive a restart.
+- Count rows, on the same menu, for the exact figure rather than the planner’s estimate. The two are drawn differently so a count can be told from a guess: an estimate is rounded (8.0k), a count is every digit (8,000), and an exact zero is shown where an estimate of zero is left blank.
+- Freeze columns: the cell menu keeps the first few in place while the rest scroll under them, so a wide table still says which row you are on. It refuses when the frozen part would fill the window and leave nothing to scroll.
+- Ctrl+Shift+T reopens the tab you just closed, where it was, most recent first - including a table you were browsing, and after Close All. It brings back the statement, not edits that were knowingly discarded on the way out.
+- Duplicate Row on Ctrl+Shift+D stages a copy as a new row with everything but the key, which is left for the database to fill. A NULL is copied as a NULL rather than left for the column default to replace.
+- Ctrl+click a table name in the editor to open the table. Only where the name is a table in the loaded schema - anywhere else Ctrl+click still adds a cursor - and the pointer changes while Ctrl is held to show which names would open.
+- Comments from the schema are shown where the thing they describe is: on a column’s header in the grid, marked so you know to hover, and on tables and columns in the tree.
+
+### Changed
+- Delete Selected Rows marks every selected row, now that more than one can be selected, and one Ctrl+Z takes the whole block back.
+
+### Fixed
+- Escape in a cell wrote the text it was pressed to throw away. Removing the focused editor blurred it, and blur commits; so typing into a cell and pressing Escape staged the edit, then failed, and left the grid without the keyboard. It discards now.
+- Column headers are sized for everything they draw. The PK and FK badges were never counted, so the narrowest column in most tables - the key - had its name cut down to "i…" by its own badge.
+
 ## 0.26.8 — The queries you want again, by name
 *2026-12-29*
 

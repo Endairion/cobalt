@@ -418,6 +418,42 @@ const HELP = `
   expect(written[0] && written[0].label === 'SWITCHED',
     `and the change is on the server (got ${JSON.stringify(written[0])})`);
 
+  console.log('\nEscape throws away what was typed');
+
+  // A real click, real characters and a real Escape. Taking the focused editor
+  // out of the page blurs it, and the blur handler commits — so for a long
+  // time Escape wrote the text it was pressed to discard, then threw, and
+  // left the grid without the keyboard. None of that shows with synthetic
+  // events, which do not move focus.
+  await reset();
+  const esc = await run('click-escape.png', `(async () => {
+    ${HELP}
+    await w(400);
+    return {
+      editorOpen: !!editor(),
+      cell: cell(0, 1).textContent,
+      staged: document.querySelectorAll('.gc.edited').length,
+      pendingBar: !document.querySelector('#pending-bar').hidden,
+      focusOnGrid: !!document.activeElement && document.activeElement.classList.contains('grid'),
+    };
+  })()`, {
+    extra: [
+      `--smoke-prep=${PREP_RUN}`,
+      '--smoke-click=.grow[data-row="0"] .gc[data-col="1"]',
+      '--smoke-type=zzz',
+      '--smoke-keys=Escape',
+    ],
+  });
+  if (!esc.ok) fails++;
+  const ec = readJs(esc.out);
+  expect(ec.editorOpen === false, 'the editor closes');
+  expect(ec.cell === 'one', `the cell shows what it showed before (got ${JSON.stringify(ec.cell)})`);
+  expect(ec.staged === 0, `nothing is staged (got ${ec.staged})`);
+  expect(ec.pendingBar === false, 'so no bar claiming there are changes to commit');
+  expect(ec.focusOnGrid === true, 'and the grid still has the keyboard, for the next arrow key');
+  const untouched = await sql('select label from shop.tmp_click where id = 1');
+  expect(untouched[0] && untouched[0].label === 'one', 'and the table is as it was');
+
   await sql('drop table if exists shop.tmp_click');
 
   console.log(`\n${fails ? `${fails} failed` : 'all checks passed'}\n`);

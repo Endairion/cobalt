@@ -368,6 +368,9 @@ body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-sel
 /* ------------------------------- grid ------------------------------- */
 
 .grid { position: absolute; inset: 0; overflow: auto; font-family: var(--mono); font-size: 12px; }
+/* The cell cursor is what shows where the keyboard is. The browser's own ring
+   round the whole grid said the same thing a second time, in orange. */
+.grid:focus, .grid:focus-visible { outline: none; }
 .grid-inner { position: relative; }
 
 .grid-head {
@@ -443,12 +446,12 @@ body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-sel
 .gf.err input { border-color: var(--red); }
 
 .grid-body { position: relative; width: max-content; min-width: 100%; }
-.grow { display: flex; position: absolute; left: 0; right: 0; height: 24px; }
-.grow:nth-child(even) { background: var(--row-alt); }
-.grow.state-dirty { background: var(--dirty); }
-.grow.state-new { background: var(--inserted); }
-.grow.state-del { background: var(--deleted); text-decoration: line-through; }
-.grow.cursor-row { background: rgba(255,255,255,0.05); }
+.grow { display: flex; position: absolute; left: 0; right: 0; height: 24px; --tint: transparent; }
+.grow:nth-child(even) { background: var(--row-alt); --tint: var(--row-alt); }
+.grow.state-dirty { background: var(--dirty); --tint: var(--dirty); }
+.grow.state-new { background: var(--inserted); --tint: var(--inserted); }
+.grow.state-del { background: var(--deleted); --tint: var(--deleted); text-decoration: line-through; }
+.grow.cursor-row { background: rgba(255,255,255,0.05); --tint: rgba(255,255,255,0.05); }
 
 .gc {
   display: flex; align-items: center;
@@ -464,6 +467,42 @@ body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-sel
 .gc.num { justify-content: flex-end; }
 .gc.selected { background: var(--sel); box-shadow: inset 0 0 0 1px var(--accent); }
 .gc.edited { color: var(--amber); font-weight: 600; }
+
+/* A block of selected cells. The cursor keeps its outline inside it, so there
+   is still one cell that typing or Enter would act on. */
+.gc.inrange { background: var(--sel); }
+.grow.picked .gc.rownum { background: var(--accent-soft); color: var(--accent-text); }
+.gc.rownum { cursor: default; }
+/* While a block is being dragged out, the browser's own text selection would
+   be a second highlight of the same gesture. */
+.grid.dragging, .grid.dragging .gc { user-select: none; }
+
+/* Frozen columns stay put while the rest scroll under them, so they need a
+   background of their own: every row tint is translucent, and a translucent
+   cell with other cells sliding behind it is unreadable. The tint is painted
+   over the solid page colour instead, which comes out the same shade. */
+.gc.frozen, .gh.frozen { position: sticky; z-index: 1; }
+.gc.frozen {
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--tint), var(--tint));
+}
+.gc.frozen.selected, .gc.frozen.inrange {
+  background-image: linear-gradient(var(--sel), var(--sel)), linear-gradient(var(--tint), var(--tint));
+}
+.gh.frozen { background: var(--panel); z-index: 2; }
+.gc.frozen-edge, .gh.frozen-edge { border-right: 2px solid var(--border-strong); }
+
+/* A column with a comment in the schema says so, since a tooltip nobody knows
+   to hover for is not much of a feature. */
+.gh .gh-note {
+  flex: none;
+  width: 12px; height: 12px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border-strong);
+  color: var(--text-faint);
+  font-family: var(--ui); font-size: 8.5px; font-style: italic; font-weight: 700;
+}
+.gh.has-note:hover .gh-note { color: var(--accent-text); border-color: var(--accent); }
 
 .cell-editor {
   position: absolute;
@@ -669,6 +708,7 @@ body.resizing-col, body.resizing-col * { cursor: col-resize !important; user-sel
   animation: toast-in 140ms ease-out;
 }
 .toast.ok { border-color: rgba(69,192,125,.5); }
+.toast.warn { border-color: rgba(224,163,60,.55); }
 .toast.err { border-color: rgba(242,105,92,.6); color: #ffd8d4; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
@@ -1149,6 +1189,18 @@ tr.best .bar-fill { background: var(--green); }
 }
 .dh-table { font-weight: 600; font-family: var(--mono); font-size: 12.5px; }
 .dh-conn { color: var(--text-faint); font-size: 11.5px; }
+
+/* Pinned tables: a short list above the schemas, of the ones you actually open. */
+.tree-row.pin-head {
+  cursor: default; color: var(--text-faint);
+  font-size: 10px; letter-spacing: .5px; text-transform: uppercase;
+  padding-left: 20px;
+}
+.tree-row.pin-head:hover { background: transparent; }
+.tree-row.rel.pinned .pin-mark { color: var(--amber); font-size: 7px; }
+.tree-row .pin-schema { margin-left: 6px; color: var(--text-faint); font-size: 10px; }
+/* An exact count is a figure rather than a guess, and is drawn as one. */
+.tree-row .meta.exact { color: var(--text-dim); font-variant-numeric: tabular-nums; }
 
 .tree-row.rel.browsing { background: var(--accent-soft); }
 .tree-row.rel.browsing .name { color: var(--text); }

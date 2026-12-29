@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('cobalt', {
     ddl: (id, schema, table) => call('conn:ddl', id, schema, table),
     runDdl: (id, sql) => call('conn:runDdl', id, sql),
     analyze: (id) => call('conn:analyze', id),
+    countTable: (id, schema, table) => call('conn:countTable', id, schema, table),
     importRows: (id, spec) => call('conn:import', id, spec),
     processList: (id) => call('conn:processList', id),
     serverStats: (id) => call('conn:serverStats', id),

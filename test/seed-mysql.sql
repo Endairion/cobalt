@@ -122,4 +122,11 @@ begin
 end //
 delimiter ;
 
+-- What a column is for, where the schema says so.
+alter table orders comment = 'One row per checkout';
+alter table orders modify column status varchar(32) not null default 'pending'
+  comment 'pending, paid, shipped or refunded';
+alter table customers modify column balance decimal(12,2) not null default 0
+  comment 'Store credit, in the account currency';
+
 analyze table customers, orders, docs, audit_log;

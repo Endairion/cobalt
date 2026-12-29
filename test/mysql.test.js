@@ -369,6 +369,75 @@ const check = async (label, fn) => {
     assert.strictEqual(my.analyzeSql(), null);
   });
 
+  console.log('\ncomments and counts');
+
+  await check('a column carries its comment, and one without has none', async () => {
+    const tree = await m.schemaTree(id);
+    const orders = tree.schemas[0].relations.find((r) => r.name === 'orders');
+    assert.strictEqual(orders.comment, 'One row per checkout');
+    assert.strictEqual(orders.columns.find((c) => c.name === 'status').comment,
+      'pending, paid, shipped or refunded');
+    assert.strictEqual(orders.columns.find((c) => c.name === 'id').comment, null,
+      'MySQL reports no comment as an empty string, which is not a comment');
+  });
+
+  await check('a view does not claim the word VIEW as its comment', async () => {
+    const tree = await m.schemaTree(id);
+    const view = tree.schemas[0].relations.find((r) => r.kind === 'v');
+    assert.ok(view, 'the fixture has a view');
+    assert.strictEqual(view.comment, null);
+  });
+
+  await check('a table is counted exactly', async () => {
+    assert.strictEqual((await m.countTable(id, 'cobalt', 'orders')).count, 8000);
+  });
+
+  console.log('\nthe cell menu\'s filter verbs');
+
+  // MySQL reads a backslash inside a string literal as an escape, and LIKE then
+  // reads one again, so this is the engine where getting the escaping wrong
+  // would show.
+  const { conditionFor } = require('../src/shared/whereclause');
+  await m.ddl(id, 'drop table if exists tmp_verbs');
+  await m.ddl(id, 'create table tmp_verbs (id int primary key, status varchar(64))');
+  await m.ddl(id, `insert into tmp_verbs values
+    (1, 'paid'), (2, 'pending'), (3, null), (4, '50%'), (5, '50 percent'),
+    (6, 'a_b'), (7, 'axb'), (8, 'it''s'), (9, 'C:\\\\new'), (10, 'PAID IN FULL')`);
+  const idsFor = async (verb, value) => {
+    const where = conditionFor({ verb, column: 'status', value, engine: 'mysql' });
+    const r = await m.runPaged(id, 'verbs', 'select * from tmp_verbs order by id', { limit: 50, where });
+    const res = r.results[0];
+    if (res.error) throw new Error(`${where}: ${res.error.message}`);
+    return res.rows.map((x) => Number(x[0]));
+  };
+
+  await check('equals survives a quote and a backslash in the value', async () => {
+    assert.deepStrictEqual(await idsFor('equals', 'paid'), [1]);
+    assert.deepStrictEqual(await idsFor('equals', "it's"), [8]);
+    assert.deepStrictEqual(await idsFor('equals', 'C:\\new'), [9],
+      'unescaped, MySQL would read \\n as a newline and find nothing');
+  });
+
+  await check('excluding a value keeps the rows with no value', async () => {
+    const got = await idsFor('differs', 'paid');
+    assert.ok(got.includes(3) && !got.includes(1));
+    assert.strictEqual(got.length, 9);
+  });
+
+  await check('is null and is not null', async () => {
+    assert.deepStrictEqual(await idsFor('null'), [3]);
+    assert.strictEqual((await idsFor('notNull')).length, 9);
+  });
+
+  await check('contains matches %, _ and \\ as the characters they are', async () => {
+    assert.deepStrictEqual(await idsFor('contains', '50%'), [4]);
+    assert.deepStrictEqual(await idsFor('contains', 'a_b'), [6]);
+    assert.deepStrictEqual(await idsFor('contains', '\\'), [9]);
+    assert.deepStrictEqual(await idsFor('contains', 'paid'), [1, 10], 'and ignores case');
+  });
+
+  await m.ddl(id, 'drop table tmp_verbs');
+
   await m.closeAll();
   console.log(`\n${process.exitCode ? 'failures above' : `all ${n} checks passed`}\n`);
   process.exit(process.exitCode || 0);

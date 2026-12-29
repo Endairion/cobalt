@@ -18,6 +18,7 @@ import { withoutAppKeys } from '../shared/commands.js';
 import { tags as t } from '@lezer/highlight';
 import { splitStatements } from '../main/sqlsplit.js';
 import { capitalizeKeywordsAsYouType } from './autocaps.js';
+import { identifierAt } from '../shared/sqlname.js';
 
 const theme = EditorView.theme({
   '&': { color: '#d8dde8', backgroundColor: '#14161c', height: '100%' },
@@ -79,8 +80,10 @@ function computeStatementDeco(state) {
 /* ------------------------------------------------------------------ */
 
 export class SqlEditor {
-  constructor(parent, { onChange, onRun, onRunAll, onCursor } = {}) {
+  constructor(parent, { onChange, onRun, onRunAll, onCursor, resolveName, onOpenName } = {}) {
     this.schemaCompartment = new Compartment();
+    this.resolveName = resolveName || (() => null);
+    this.onOpenName = onOpenName || (() => {});
     // Held outside the state so newly created tab states inherit the live schema.
     this.sqlConfig = { dialect: PostgreSQL, upperCaseKeywords: true };
     this.onChange = onChange || (() => {});
@@ -112,6 +115,7 @@ export class SqlEditor {
           syntaxHighlighting(highlight),
           activeStatement,
           capitalizeKeywordsAsYouType,
+          this.nameLinks(),
           runKeys,
           // Without the filter, CodeMirror silently eats the app's shortcuts:
           // it handles keys in the renderer and consumes the ones its own
@@ -135,6 +139,53 @@ export class SqlEditor {
     ];
 
     this.view = new EditorView({ parent, state: this.makeState('') });
+  }
+
+  /**
+   * Ctrl+click on a table name opens it.
+   *
+   * The click is only claimed when the name under it is a table in the loaded
+   * schema. Anything else is left alone, because Ctrl+click already means
+   * "add a cursor here" in this editor and taking that away everywhere would
+   * cost more than this gives.
+   *
+   * While Ctrl is held, a name that would open shows a pointer — the only way
+   * to know beforehand that the click will do something.
+   */
+  nameLinks() {
+    const relationAt = (view, event) => {
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+      if (pos == null) return null;
+      const hit = identifierAt(view.state.doc.toString(), pos);
+      return hit ? this.resolveName(hit) : null;
+    };
+    const setLink = (view, on) => { view.contentDOM.style.cursor = on ? 'pointer' : ''; };
+
+    return EditorView.domEventHandlers({
+      mousedown: (event, view) => {
+        if (event.button !== 0 || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return false;
+        const rel = relationAt(view, event);
+        if (!rel) return false;
+        event.preventDefault();
+        setLink(view, false);
+        this.onOpenName(rel);
+        return true;
+      },
+      mousemove: (event, view) => {
+        // Finding the name means reading the script up to the pointer, to know
+        // whether it is inside a string or a comment. On a very long script
+        // that is too much to do on every movement of the mouse, so there the
+        // pointer hint is skipped; the click itself still works.
+        const cheap = view.state.doc.length < 200000;
+        setLink(view, cheap && (event.ctrlKey || event.metaKey) && !!relationAt(view, event));
+        return false;
+      },
+      keyup: (event, view) => {
+        if (event.key === 'Control' || event.key === 'Meta') setLink(view, false);
+        return false;
+      },
+      mouseleave: (_event, view) => { setLink(view, false); return false; },
+    });
   }
 
   /**
