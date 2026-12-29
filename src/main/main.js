@@ -6,6 +6,7 @@ const fs = require('fs');
 const { Manager } = require('./db');
 const { Store } = require('./store');
 const { History } = require('./history');
+const { SavedQueries } = require('./saved');
 const changelog = require('../shared/changelog');
 const pkg = require('../../package.json');
 const { menuFor, roleNames } = require('../shared/commands');
@@ -17,6 +18,7 @@ const isMac = process.platform === 'darwin';
 const manager = new Manager();
 let store = null;
 let history = null;
+let library = null;
 let win = null;
 
 function createWindow() {
@@ -218,10 +220,14 @@ async function runSmoke(w) {
           const keyCode = parts.pop();
           const modifiers = parts.map((m) => m.toLowerCase());
           w.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
-          // Only a key that stands for a character gets a char event. A named
-          // key does not produce one on a real keyboard, and sending it anyway
-          // typed the literal text "F1" into the document under test.
-          if (keyCode.length === 1) {
+          // Only a key that stands for a character gets a char event, and only
+          // when no command modifier is held. A named key does not produce one
+          // on a real keyboard, and sending it anyway typed the literal text
+          // "F1" into the document under test; neither does a shortcut, and
+          // sending it for Ctrl+Shift+Q typed a "Q" into the editor behind the
+          // window the shortcut had just opened.
+          const chorded = modifiers.some((m) => m === 'control' || m === 'meta' || m === 'alt');
+          if (keyCode.length === 1 && !chorded) {
             w.webContents.sendInputEvent({ type: 'char', keyCode, modifiers });
           }
           w.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
@@ -462,6 +468,12 @@ handle('history:search', (opts) => history.search(opts || {}));
 handle('history:stats', () => history.stats());
 handle('history:clear', () => { history.clear(); return true; });
 
+handle('saved:list', () => library.all());
+handle('saved:put', (entry) => library.put(entry || {}));
+handle('saved:remove', (id) => library.remove(id));
+handle('saved:used', (id) => library.used(id));
+handle('saved:stats', () => library.stats());
+
 handle('ws:get', () => store.getWorkspace());
 handle('ws:set', (ws) => { store.setWorkspace(ws); return true; });
 
@@ -537,6 +549,7 @@ app.whenReady().then(() => {
   store = new Store('cobalt-connections.json');
   history = new History(path.join(app.getPath('userData'), 'cobalt-history.jsonl'));
   try { history.trim(); } catch { /* a broken history file must not block startup */ }
+  library = new SavedQueries(path.join(app.getPath('userData'), 'cobalt-saved.json'));
   buildMenu();
   createWindow();
   app.on('activate', () => {

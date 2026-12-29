@@ -3,6 +3,23 @@
 Generated from `src/shared/changelog.js` by `npm run changelog` — edit that file, not this one.
 The same data is what the app shows under Help → What's New.
 
+## 0.26.8 — The queries you want again, by name
+*2026-12-29*
+
+A library of saved queries, on Ctrl+Shift+Q.
+
+### Added
+- Saved queries. Ctrl+K Ctrl+Q files whatever is in the editor under a name, a note and some tags; Ctrl+Shift+Q opens the library to find it again. The history already records every statement you run, but it is a haystack you search by remembering a fragment of the text - a library is a list you read, which is what you want for the dozen statements you reach for every week rather than the thousands you ran once.
+- Placeholders, so a statement that differs only by an id or a date range is saved once instead of six times. Write {{tenant}} where the value goes, or {{limit=100}} to offer a default, and using the query asks for the values first. A query that asks for something is marked in the list, and dismissing the question puts nothing in the editor rather than something half-finished.
+- The list orders by name, by what you last reached for, or by what you reach for most, and filters by tag, by a search across names, notes, tags and the SQL itself, or down to the connection you are on. A query remembers the connection it was written for, and says so when that is not the one you are looking at - which is the difference between a query that returns nothing and a query that was never meant for this database.
+- A Saved button next to History in the editor toolbar, because a shortcut nobody knows about is a feature nobody has.
+
+### Changed
+- Ctrl+K Ctrl+Q is claimed by the chord itself rather than passed on. Ctrl+Q is Quit, and Electron gives that accelerator to the role whether the menu asks for it or not, so without this the natural form of the shortcut - the one every other key in the Ctrl+K family takes - would have closed the application.
+
+### Fixed
+- The test harness typed a character for a shortcut it was only meant to press, so a Ctrl+Shift+Q under test left a stray "Q" in the document behind the window it had just opened. A real keyboard sends no character for a chorded key.
+
 ## 0.26.7 — Ask the server to recount
 *2026-12-28*
 

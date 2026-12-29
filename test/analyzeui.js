@@ -91,6 +91,13 @@ const SIDEBAR = `
   const reset = async () => {
     await sql('drop table if exists shop.tmp_analyze');
     await sql('create table shop.tmp_analyze (id integer primary key, label text)');
+    // Autovacuum off for this table. The server's own analyze worker wakes every
+    // 60 seconds and 120 fresh rows clear its threshold easily, so with it on,
+    // "the app did not analyze this" races a background worker that eventually
+    // analyzes it anyway - and the test failed whenever the tick landed inside
+    // the twenty seconds an app launch takes. Only an explicit ANALYZE can move
+    // the estimate now, which is the thing being tested.
+    await sql('alter table shop.tmp_analyze set (autovacuum_enabled = false)');
     await sql("insert into shop.tmp_analyze select g, 'row ' || g from generate_series(1, 120) g");
   };
 

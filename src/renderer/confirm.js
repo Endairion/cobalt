@@ -156,6 +156,97 @@ export function choose({
   });
 }
 
+/**
+ * A question that wants typing rather than a button.
+ *
+ * `fields` is [{ key, label, value, placeholder, hint, type }] where type is
+ * text, textarea or checkbox. Resolves an object keyed the same way, or null
+ * if it was dismissed — null means "no" here as everywhere else.
+ *
+ * It stacks like the rest of these, which is the point: filling in the
+ * placeholders of a saved query is asked from the library window, and that
+ * window has to still be there afterwards.
+ */
+export function form({
+  title = 'Cobalt', message = '', fields = [],
+  confirmLabel = 'OK', cancelLabel = 'Cancel', wide = false,
+} = {}) {
+  return new Promise((resolve) => {
+    const returnTo = document.activeElement;
+    let settled = false;
+
+    const layer = document.createElement('div');
+    layer.className = 'overlay ask-layer';
+    layer.innerHTML = `
+      <div class="modal ask-modal form-modal${wide ? ' wide' : ''}" role="dialog" aria-modal="true">
+        <h2>${esc(title)}</h2>
+        <div class="body">
+          ${message ? `<div class="ask-message">${esc(message)}</div>` : ''}
+          ${fields.map((f) => {
+            const id = `form-${esc(f.key)}`;
+            if (f.type === 'checkbox') {
+              return `<label class="checkline"><input type="checkbox" id="${id}" data-key="${esc(f.key)}"${f.value ? ' checked' : ''} /> ${esc(f.label)}</label>`;
+            }
+            const input = f.type === 'textarea'
+              ? `<textarea id="${id}" data-key="${esc(f.key)}" rows="${Number(f.rows) || 5}" spellcheck="false" placeholder="${esc(f.placeholder || '')}">${esc(f.value || '')}</textarea>`
+              : `<input type="text" id="${id}" data-key="${esc(f.key)}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" spellcheck="false" />`;
+            return `<div class="field">
+              <label for="${id}">${esc(f.label)}</label>
+              ${input}
+              ${f.hint ? `<div class="field-hint">${esc(f.hint)}</div>` : ''}
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="foot">
+          <span class="spacer"></span>
+          <button class="btn ghost" data-form="no">${esc(cancelLabel)}</button>
+          <button class="btn primary" data-form="yes">${esc(confirmLabel)}</button>
+        </div>
+      </div>`;
+
+    const values = () => {
+      const out = {};
+      for (const node of layer.querySelectorAll('[data-key]')) {
+        out[node.dataset.key] = node.type === 'checkbox' ? node.checked : node.value;
+      }
+      return out;
+    };
+
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      const answer = ok ? values() : null;
+      window.removeEventListener('keydown', onKey, true);
+      layer.remove();
+      if (returnTo && returnTo.isConnected && returnTo.focus) returnTo.focus();
+      resolve(answer);
+    };
+
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+      // Enter submits, except in a textarea, where it is a newline and nothing
+      // else. Ctrl+Enter submits from there, as it does everywhere in the app.
+      if (e.key === 'Enter') {
+        const inText = e.target && e.target.tagName === 'TEXTAREA';
+        if (inText && !(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault(); e.stopPropagation(); finish(true);
+      }
+    };
+
+    layer.addEventListener('mousedown', (e) => { if (e.target === layer) finish(false); });
+    layer.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-form]');
+      if (b) finish(b.dataset.form === 'yes');
+    });
+
+    window.addEventListener('keydown', onKey, true);
+    document.body.append(layer);
+
+    const first = layer.querySelector('input[type="text"], textarea, input[type="checkbox"]');
+    if (first) setTimeout(() => { first.focus(); if (first.select) first.select(); }, 0);
+  });
+}
+
 /** A statement rather than a question: one button, and nothing to decide. */
 export function tell(opts) {
   return ask({ confirmLabel: 'OK', ...opts, okOnly: true });

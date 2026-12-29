@@ -42,6 +42,10 @@ const PREFIXES = {
       'mod+d': 'connection:database',
       'mod+t': 'schema:ddl',
       'mod+a': 'schema:analyze',
+      // Ctrl+Q quits. Registering it here means the chord swallows it, so
+      // Ctrl+K Ctrl+Q saves a query rather than closing the app, and the bare
+      // Ctrl+K Q reaches the same place through the fallback below.
+      'mod+q': 'query:save',
       'mod+w': 'tab:closeAll',
       w: 'tab:closeOthers',
     },

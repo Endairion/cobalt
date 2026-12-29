@@ -7,6 +7,7 @@ import * as perf from './perf.js';
 import { isReadOnlyStatement } from '../shared/sqlkind.js';
 import { unguardedWrites, describe as describeWrite } from '../shared/sqlguard.js';
 import * as history from './history.js';
+import * as saved from './saved.js';
 import { showMenu } from './menu.js';
 import { validateWhere, andWith } from '../shared/whereclause.js';
 import { format as formatSql, formatScript } from '../shared/sqlformat.js';
@@ -54,6 +55,7 @@ const el = {
   btnExplain: $('btn-explain'),
   btnBenchmark: $('btn-benchmark'),
   btnHistory: $('btn-history'),
+  btnSaved: $('btn-saved'),
   btnMore: $('btn-more'),
   dataHead: $('data-head'),
   pendingBar: $('pending-bar'),
@@ -1651,6 +1653,44 @@ history.wire({
   openInNewTab: (sql) => newTab({ sql, title: undefined }),
 });
 
+/* -------------------------- saved queries -------------------------- */
+
+saved.wire({
+  list: () => api.saved.list(),
+  put: (entry) => api.saved.put(entry),
+  remove: (id) => api.saved.remove(id),
+  used: (id) => api.saved.used(id),
+  stats: () => api.saved.stats(),
+  confirm: (opts) => confirm.ask(opts),
+  form: (opts) => confirm.form(opts),
+  tell: (opts) => confirm.tell(opts),
+  toast: (text) => toast(text),
+  showOverlay: (node) => showOverlay(node),
+  activeConnection: () => {
+    const tab = activeTab();
+    const conn = tab && tab.connId ? state.conns.get(tab.connId) : state.conns.get(state.activeConnId);
+    return conn || null;
+  },
+  /**
+   * What "save this query" means: the selection if there is one, otherwise the
+   * whole tab. Not the statement under the caret — a saved query is often a
+   * script of several, and the box shows the text in an editable field anyway,
+   * so trimming it there is one keystroke.
+   */
+  currentSql: () => {
+    const sel = editor.currentStatement();
+    if (sel && sel.fromSelection) return sel.sql;
+    return editor.getValue();
+  },
+  insertIntoEditor: (sql, name) => {
+    if (!activeTab()) { newTab({ sql, title: name }); return; }
+    editor.replaceAll(sql, sql.length);
+    editor.focus();
+    toast(name ? `Loaded "${name}".` : 'Loaded from the library.');
+  },
+  openInNewTab: (sql, name) => newTab({ sql, title: name }),
+});
+
 /**
  * Record one execution. Called for the action, not for each page fetched —
  * scrolling a result should not fill the history with the same statement.
@@ -2520,6 +2560,7 @@ el.btnNewConn.addEventListener('click', () => openConnectionDialog(null));
 el.btnExplain.addEventListener('click', () => runExplain(false));
 el.btnBenchmark.addEventListener('click', () => runBenchmark());
 el.btnHistory.addEventListener('click', () => history.openHistory());
+el.btnSaved.addEventListener('click', () => saved.openLibrary());
 el.btnMore.addEventListener('click', () => appmenu.openMenuGroup('Query', el.btnMore));
 
 appmenu.wire({
@@ -2982,6 +3023,8 @@ function openCommandPalette() {
     { label: 'Export result…', sub: 'CSV, JSON, SQL, Markdown', run: exportResult },
     { label: 'Commit grid changes', run: commitGrid },
     { label: 'Query history…', sub: 'Ctrl+H', run: () => history.openHistory() },
+    { label: 'Saved queries…', sub: 'Ctrl+Shift+Q', run: () => saved.openLibrary() },
+    { label: 'Save query…', sub: 'Ctrl+K Ctrl+Q', run: () => saved.saveCurrent() },
     { label: 'Open SQL file…', run: openFile },
     { label: 'Save SQL as…', run: saveFile },
     { label: 'Copy result as TSV', run: () => {
@@ -3218,6 +3261,8 @@ function menuCommand(cmd) {
     case 'grid:inspect': toggleInspector(); break;
     case 'result:export': exportResult(); break;
     case 'history:open': history.openHistory(); break;
+    case 'query:save': saved.saveCurrent(); break;
+    case 'query:library': saved.openLibrary(); break;
     case 'search:database':
       if (state.activeConnId) dbsearch.openSearch(state.activeConnId);
       else toast('Connect to a database first.', 'err');

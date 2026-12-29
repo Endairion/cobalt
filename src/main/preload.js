@@ -77,6 +77,13 @@ contextBridge.exposeInMainWorld('cobalt', {
     stats: () => call('history:stats'),
     clear: () => call('history:clear'),
   },
+  saved: {
+    list: () => call('saved:list'),
+    put: (entry) => call('saved:put', entry),
+    remove: (id) => call('saved:remove', id),
+    used: (id) => call('saved:used', id),
+    stats: () => call('saved:stats'),
+  },
   workspace: {
     get: () => call('ws:get'),
     set: (ws) => call('ws:set', ws),

@@ -97,12 +97,34 @@ check('holding Ctrl down for the second half is not the second half', () => {
 console.log('\ngiving up');
 
 // Pressing the prefix by accident and carrying on typing should cost nothing.
+// `z` on purpose: the letter has to be one the chord table does not claim, and
+// most of the alphabet now is.
 check('a key that means nothing here goes on to do its own job', () => {
   ctrl('k');
-  const r = down('q');
+  const r = down('z');
   assert.strictEqual(r.command, null);
   assert.strictEqual(r.swallow, false, 'the key is not eaten');
   assert.strictEqual(chords.waiting(), null, 'and the chord is forgotten');
+});
+
+/**
+ * Ctrl+Q is Quit, and Electron gives the role that accelerator whether the menu
+ * asks for it or not. If the chord did not claim the key, reaching for
+ * Ctrl+K Ctrl+Q - the form every other chord in the family takes - would close
+ * the application instead of saving the query.
+ */
+check('Ctrl+K Ctrl+Q saves a query and never reaches Quit', () => {
+  ctrl('k');
+  const r = ctrl('q');
+  assert.strictEqual(r.command, 'query:save');
+  assert.strictEqual(r.swallow, true, 'Quit never sees the key');
+});
+
+check('and Ctrl+K Q gets to the same place', () => {
+  ctrl('k');
+  const r = down('q');
+  assert.strictEqual(r.command, 'query:save');
+  assert.strictEqual(r.swallow, true);
 });
 
 check('Escape forgets it, and is eaten so nothing else reacts', () => {
@@ -141,7 +163,7 @@ check('the hint goes up when armed and comes down however it ends', () => {
   assert.deepStrictEqual(seen, ['Ctrl+K', null], 'and down on Escape');
 
   seen.length = 0;
-  ctrl('k'); down('q');
+  ctrl('k'); down('z');
   assert.deepStrictEqual(seen, ['Ctrl+K', null], 'and down when it comes to nothing');
 });
 
